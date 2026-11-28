@@ -5,7 +5,7 @@
 
 **Immortal Aperture** is a cultivation-themed personal finance tracker. Your money is your primeval essence, your goals are cultivation ranks, and every day you decide whether your aperture grows or withers.
 
-It runs locally on Python + SQLite and exposes an **MCP server**, so you can log, check and plan your cultivation by talking to an AI assistant.
+It's written in Python, keeps its data in **Neon** (serverless Postgres), and exposes an **MCP server**, so you can log, check and plan your cultivation by talking to an AI assistant.
 
 *Names and themes are inspired by the web novel* Reverend Insanity *by Gu Zhen Ren. This is an unofficial, non-commercial fan project.*
 
@@ -51,23 +51,24 @@ Net worth grows from three sources, each tracked on its own:
 ## How it works
 
 ```
-You / AI assistant
-        │
-   MCP server  ──►  aperture/ (pure Python functions)  ──►  SQLite
-        │
-   (later) API + web dashboard
+AI assistant ──► mcp_server/ ─┐
+CLI (cli.py) ─────────────────┼──► aperture/ (pure logic) ──► aperture/db.py ──► Neon Postgres
+(later) api/ + web/ ──────────┘
 ```
 
-- All logic lives in plain, tested Python functions.
-- The MCP server, and later the API and dashboard, only call those functions.
-- Your data stays on your machine in one SQLite file.
+- All calculations live in plain, tested Python functions that never touch the database.
+- Only `aperture/db.py` talks to Neon, using plain parameterized SQL (no ORM).
+- The CLI, the MCP server, and later the API and dashboard, are thin wrappers around those functions.
+- Neon branches act as environments: `main` for real data, `dev` for trying migrations, `test` for integration tests.
 
 ---
 
 ## Tech stack
 
 - Python 3.12+
-- SQLite
+- Neon (serverless Postgres) via `psycopg` v3
+- Plain numbered SQL migrations
+- `python-dotenv` for configuration
 - FastMCP (Model Context Protocol)
 - pytest, ruff, GitHub Actions
 - Planned: NumPy (Monte Carlo forecasts), FastAPI, Next.js dashboard
@@ -82,11 +83,14 @@ cd immortal-aperture
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 
-python -m aperture.cli init          # create the database
-python scripts/seed_demo.py          # optional: fill with demo data
+cp .env.example .env                 # then set DATABASE_URL to your Neon connection string
+python -m aperture.migrate           # create the tables
+python scripts/seed_demo.py          # optional: fake demo data (never on the main branch)
 python -m aperture.cli today         # see today's safe-to-spend
-pytest                               # run the tests
+pytest tests/unit                    # run the unit tests (no database needed)
 ```
+
+You'll need a free [Neon](https://neon.tech) project. Use the pooled connection string with `sslmode=require`.
 
 ### Connect to an AI assistant (MCP)
 
@@ -131,7 +135,7 @@ pytest                               # run the tests
 
 ## Privacy
 
-Your financial data never leaves your machine. `aperture.db` and `.env` are git-ignored. Screenshots and demos use generated sample data only.
+Your financial data lives only in your own private Neon database, never in this repository. Your connection string stays in `.env`, which is git-ignored, as is your private `PLAN.md`. Screenshots, tests and demos use generated sample data only.
 
 ---
 
