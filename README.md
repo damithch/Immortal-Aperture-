@@ -1,0 +1,145 @@
+# Immortal Aperture
+
+> *Every Gu Master begins with an empty aperture.*  
+> *What fills it is decided one primeval stone at a time.*
+
+**Immortal Aperture** is a cultivation-themed personal finance tracker. Your money is your primeval essence, your goals are cultivation ranks, and every day you decide whether your aperture grows or withers.
+
+It runs locally on Python + SQLite and exposes an **MCP server**, so you can log, check and plan your cultivation by talking to an AI assistant.
+
+*Names and themes are inspired by the web novel* Reverend Insanity *by Gu Zhen Ren. This is an unofficial, non-commercial fan project.*
+
+---
+
+## The Gu
+
+Each part of the system is a Gu you refine.
+
+| Gu | Module | Power |
+| --- | --- | --- |
+| **Primeval Stone Gu** | `primeval` | Daily budget: how much you can safely spend today, what you've spent, and how many days your stones will last |
+| **Ledger Gu** | `ledger` | Monthly record: income, expenses, savings and where your essence leaks |
+| **Wisdom Gu** | `wisdom` | Deduction: projects your savings forward, shows how long a goal will take and what it demands each month |
+| **Spring Autumn Cicada** | `cicada` | Rewind and try another path: compare what-if scenarios against your current road |
+
+---
+
+## Cultivation ranks
+
+Goals are ranks. Each rank has a target, a deadline, and a status: **ahead**, **on track**, or **behind**.
+
+| Rank | Example realm | Example target |
+| --- | --- | --- |
+| 1 | Awakening | Start tracking every expense |
+| 2 | Steady flow | Reach a stable monthly income |
+| 3 | Foundation | Build an emergency fund |
+| 4 | Proof | Earn recurring side income |
+| 5+ | Toward immortality | Your long-term net worth goal |
+
+You define your own ranks. A Gu Master's path is their own.
+
+### Three paths of essence
+
+Net worth grows from three sources, each tracked on its own:
+
+1. **Salary path**: income from a job
+2. **Side path**: recurring income from clients or products
+3. **Ownership path**: equity in something you build
+
+---
+
+## How it works
+
+```text
+You / AI assistant
+        |
+   MCP server  -->  aperture/ (pure Python functions)  -->  SQLite
+        |
+   (later) API + web dashboard
+```
+
+- All logic lives in plain, tested Python functions.
+- The MCP server, and later the API and dashboard, only call those functions.
+- Your data stays on your machine in one SQLite file.
+
+---
+
+## Tech stack
+
+- Python 3.12+
+- SQLite
+- FastMCP (Model Context Protocol)
+- pytest, ruff, GitHub Actions
+- Planned: NumPy (Monte Carlo forecasts), FastAPI, Next.js dashboard
+
+---
+
+## Getting started
+
+```bash
+git clone https://github.com/<your-username>/immortal-aperture.git
+cd immortal-aperture
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+
+python -m aperture.cli init          # create the database
+python scripts/seed_demo.py          # optional: fill with demo data
+python -m aperture.cli today         # see today's safe-to-spend
+pytest                               # run the tests
+```
+
+### Connect to an AI assistant (MCP)
+
+```json
+{
+  "mcpServers": {
+    "immortal-aperture": {
+      "command": "python",
+      "args": ["-m", "mcp_server.server"]
+    }
+  }
+}
+```
+
+---
+
+## MCP tools
+
+| Tool | What it does |
+| --- | --- |
+| `add_transaction` | Log income or an expense |
+| `today` | Safe-to-spend today and what you've spent |
+| `cost_to_goal` | How many days a purchase delays a rank |
+| `monthly_summary` | Income, expenses, savings for a month |
+| `rank_status` | Progress on every rank |
+| `compare_scenarios` | What-if comparisons (Spring Autumn Cicada) |
+
+---
+
+## Roadmap
+
+- [ ] Primeval: daily budget + CLI
+- [ ] MCP server v1
+- [ ] Ledger: monthly summaries
+- [ ] Wisdom: forecasts + ranks
+- [ ] Spring Autumn Cicada: scenarios
+- [ ] Forecast log: compare predictions with reality
+- [ ] Monte Carlo odds for each rank
+- [ ] Web dashboard
+
+---
+
+## Privacy
+
+Your financial data never leaves your machine. `aperture.db` and `.env` are git-ignored. Screenshots and demos use generated sample data only.
+
+---
+
+## Disclaimer
+
+This is a personal learning project, not financial advice. *Reverend Insanity* and its characters belong to their author. This project is not affiliated with or endorsed by them.
+
+---
+
+> *The road is long and the heavens are indifferent.*  
+> *Cultivate anyway.*
