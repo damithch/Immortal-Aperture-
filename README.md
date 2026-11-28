@@ -1,4 +1,4 @@
-# Immortal Aperture
+# 🐛 Immortal Aperture
 
 > *Every Gu Master begins with an empty aperture.*  
 > *What fills it is decided one primeval stone at a time.*
@@ -50,11 +50,11 @@ Net worth grows from three sources, each tracked on its own:
 
 ## How it works
 
-```text
+```
 You / AI assistant
-        |
-   MCP server  -->  aperture/ (pure Python functions)  -->  SQLite
-        |
+        │
+   MCP server  ──►  aperture/ (pure Python functions)  ──►  SQLite
+        │
    (later) API + web dashboard
 ```
 
