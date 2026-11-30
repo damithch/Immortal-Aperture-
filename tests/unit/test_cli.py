@@ -1,0 +1,55 @@
+"""Unit tests for CLI parsing, categories and the test-database guard (no database)."""
+
+from datetime import date
+
+import pytest
+
+from aperture.cli import build_parser, main, month_range
+from aperture.db import same_host
+from aperture.models import normalize_category
+
+
+def test_month_range_covers_the_whole_month() -> None:
+    assert month_range("2026-12") == (date(2026, 12, 1), date(2026, 12, 31))
+    assert month_range("2028-02") == (date(2028, 2, 1), date(2028, 2, 29))
+
+
+def test_normalize_category() -> None:
+    assert normalize_category("  Food ") == "food"
+    with pytest.raises(ValueError, match="blank"):
+        normalize_category("   ")
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["add", "expense", "0", "food"],
+        ["add", "expense", "-5", "food"],
+        ["add", "expense", "10.5", "food"],
+        ["add", "gift", "10", "food"],
+        ["add", "expense", "10", " "],
+        ["add", "expense", "10", "food", "--date", "2026-13-01"],
+        ["add", "expense", "10", "food", "--engine", "salary"],
+        ["list", "--month", "December"],
+    ],
+)
+def test_bad_commands_are_rejected(argv: list[str]) -> None:
+    with pytest.raises(SystemExit) as error:
+        main(argv)
+    assert error.value.code == 2
+
+
+def test_add_parses_options() -> None:
+    args = build_parser().parse_args(["add", "income", "500", "Pay", "--engine", "salary"])
+
+    assert (args.type, args.amount, args.category, args.engine) == ("income", 500, "pay", "salary")
+    assert args.date is None
+
+
+def test_same_host_ignores_pooling() -> None:
+    direct = "postgresql://u:p@ep-one.example.neon.tech/db"
+    pooled = "postgresql://u:p@ep-one-pooler.example.neon.tech/db?sslmode=require"
+    other = "postgresql://u:p@ep-two.example.neon.tech/db"
+
+    assert same_host(direct, pooled)
+    assert not same_host(direct, other)
