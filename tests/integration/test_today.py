@@ -5,8 +5,8 @@ from datetime import date
 import psycopg
 
 from aperture import db
-from aperture.cli import today_report
 from aperture.models import BalanceSnapshot, Bill, BudgetSettings, Transaction
+from aperture.reports import today_report
 
 TODAY = date(2001, 5, 10)
 

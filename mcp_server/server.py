@@ -1,0 +1,97 @@
+"""MCP server: lets an AI assistant use Immortal Aperture. Run: python -m mcp_server.server
+
+stdout carries the MCP protocol, so never print here. Log to stderr instead.
+"""
+
+import datetime as dt
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Annotated, Literal
+
+import psycopg
+from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
+from pydantic import Field
+
+from aperture import db, reports
+from aperture.config import ConfigError
+from aperture.models import Transaction, normalize_category
+
+mcp = FastMCP("immortal-aperture")
+
+
+@contextmanager
+def open_connection() -> Iterator[psycopg.Connection]:
+    """Connect to DATABASE_URL, turning failures into short errors without connection details."""
+    try:
+        with db.connect() as conn:
+            yield conn
+    except ConfigError as error:
+        raise ToolError(str(error)) from None
+    except psycopg.Error as error:
+        print(f"Database error: {type(error).__name__}", file=sys.stderr)
+        raise ToolError("The database request failed.") from None
+
+
+@mcp.tool()
+def add_transaction(
+    type: Literal["income", "expense"],
+    amount: Annotated[int, Field(gt=0)],
+    category: str,
+    date: dt.date | None = None,
+    kind: Literal["fixed", "variable"] | None = None,
+    engine: Literal["salary", "side", "ownership"] | None = None,
+    note: str | None = None,
+) -> str:
+    """Save one income or expense, and return what was saved.
+
+    Saved transactions can't be edited or deleted here. If the amount, the date, or whether
+    it's income or an expense is unclear, ask the user before calling this. Call it once per
+    purchase, and afterwards show the user what was saved.
+
+    Args:
+        type: "expense" for money spent, "income" for money received.
+        amount: Whole rupees, greater than zero.
+        category: One or two words, like food, transport or salary.
+        date: YYYY-MM-DD. Leave out for today.
+        kind: "fixed" for regular bills like rent, "variable" for everyday spending.
+        engine: Income only. "salary" for a job, "side" for clients or products,
+            "ownership" for something the user owns.
+        note: Optional short description.
+    """
+    if type == "expense" and engine is not None:
+        raise ToolError("engine is only for income.")
+    try:
+        category = normalize_category(category)
+    except ValueError as error:
+        raise ToolError(str(error)) from None
+
+    transaction = Transaction(
+        date=date or dt.date.today(),
+        amount=amount,
+        type=type,
+        category=category,
+        kind=kind,
+        engine=engine,
+        note=note,
+    )
+    with open_connection() as conn:
+        saved = db.insert_transaction(conn, transaction)
+    return f"Saved {reports.format_transaction(saved)}"
+
+
+@mcp.tool()
+def today() -> str:
+    """Show how much the user can safely spend today, what they've spent, and their runway.
+
+    Amounts are whole rupees. "Safe to spend" is the limit for the whole day, and is not
+    reduced by what was already spent today. Runway is how many days the balance lasts at
+    the usual daily spending.
+    """
+    with open_connection() as conn:
+        return reports.today_report(conn, dt.date.today())
+
+
+if __name__ == "__main__":
+    mcp.run()
