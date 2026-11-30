@@ -7,7 +7,13 @@ from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import class_row
 
 from aperture.config import ConfigError, get_database_url
-from aperture.models import Transaction, normalize_category
+from aperture.models import (
+    BalanceSnapshot,
+    Bill,
+    BudgetSettings,
+    Transaction,
+    normalize_category,
+)
 
 SECURE_SSL_MODES = {"require", "verify-ca", "verify-full"}
 
@@ -94,5 +100,72 @@ def list_transactions(conn: psycopg.Connection, start: date, end: date) -> list[
             ORDER BY date, id
             """,
             (start, end),
+        )
+        return cur.fetchall()
+
+
+def first_transaction_date(conn: psycopg.Connection) -> date | None:
+    """Return the date of the earliest transaction, or None if there are none."""
+    return conn.execute("SELECT min(date) FROM transactions").fetchone()[0]
+
+
+def insert_balance(conn: psycopg.Connection, snapshot: BalanceSnapshot) -> None:
+    """Save a balance snapshot."""
+    conn.execute(
+        "INSERT INTO balance_snapshots (date, amount) VALUES (%s, %s)",
+        (snapshot.date, snapshot.amount),
+    )
+
+
+def latest_balance(conn: psycopg.Connection, day: date) -> BalanceSnapshot | None:
+    """Return the newest snapshot on or before `day`, or None if there isn't one."""
+    with conn.cursor(row_factory=class_row(BalanceSnapshot)) as cur:
+        cur.execute(
+            """
+            SELECT date, amount FROM balance_snapshots
+            WHERE date <= %s
+            ORDER BY date DESC, id DESC
+            LIMIT 1
+            """,
+            (day,),
+        )
+        return cur.fetchone()
+
+
+def save_budget_settings(conn: psycopg.Connection, settings: BudgetSettings) -> None:
+    """Save the budget settings, replacing any earlier ones (there is only one row)."""
+    conn.execute(
+        """
+        INSERT INTO budget_settings (id, monthly_income, savings_target, next_income_date)
+        VALUES (1, %s, %s, %s)
+        ON CONFLICT (id) DO UPDATE SET
+          monthly_income = EXCLUDED.monthly_income,
+          savings_target = EXCLUDED.savings_target,
+          next_income_date = EXCLUDED.next_income_date
+        """,
+        (settings.monthly_income, settings.savings_target, settings.next_income_date),
+    )
+
+
+def get_budget_settings(conn: psycopg.Connection) -> BudgetSettings | None:
+    """Return the budget settings, or None if they haven't been set."""
+    with conn.cursor(row_factory=class_row(BudgetSettings)) as cur:
+        cur.execute("SELECT monthly_income, savings_target, next_income_date FROM budget_settings")
+        return cur.fetchone()
+
+
+def insert_bill(conn: psycopg.Connection, bill: Bill) -> None:
+    """Save a monthly bill."""
+    conn.execute(
+        "INSERT INTO fixed_bills (name, amount, due_day) VALUES (%s, %s, %s)",
+        (bill.name, bill.amount, bill.due_day),
+    )
+
+
+def list_active_bills(conn: psycopg.Connection) -> list[Bill]:
+    """Return the bills that are still active."""
+    with conn.cursor(row_factory=class_row(Bill)) as cur:
+        cur.execute(
+            "SELECT name, amount, due_day FROM fixed_bills WHERE active ORDER BY due_day, id"
         )
         return cur.fetchall()

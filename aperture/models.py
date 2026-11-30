@@ -18,6 +18,32 @@ class Transaction:
     id: int | None = None  # set by the database when saved
 
 
+@dataclass(frozen=True)
+class BudgetSettings:
+    """The numbers the daily budget is based on."""
+
+    monthly_income: int
+    savings_target: int
+    next_income_date: date
+
+
+@dataclass(frozen=True)
+class Bill:
+    """A bill due on the same day every month."""
+
+    name: str
+    amount: int
+    due_day: int
+
+
+@dataclass(frozen=True)
+class BalanceSnapshot:
+    """Your balance on `date`, before that day's spending."""
+
+    date: date
+    amount: int
+
+
 def normalize_category(category: str) -> str:
     """Trim and lowercase a category, so 'Food' and 'food' count as the same one."""
     cleaned = category.strip().lower()
