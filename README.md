@@ -94,16 +94,22 @@ You'll need a free [Neon](https://neon.tech) project. Use the pooled connection 
 
 ### Connect to an AI assistant (MCP)
 
+In Claude Desktop, open **Settings → Developer → Edit Config**, add this with your own path, then quit and reopen Claude Desktop:
+
 ```json
 {
   "mcpServers": {
     "immortal-aperture": {
-      "command": "python",
+      "command": "C:/path/to/immortal-aperture/.venv/Scripts/python.exe",
       "args": ["-m", "mcp_server.server"]
     }
   }
 }
 ```
+
+On macOS or Linux, use `/path/to/immortal-aperture/.venv/bin/python`. The server uses the `DATABASE_URL` in your `.env`.
+
+`add_transaction` and `today` work now. The other tools below are planned.
 
 ---
 
@@ -135,7 +141,7 @@ You'll need a free [Neon](https://neon.tech) project. Use the pooled connection 
 
 ## Privacy
 
-Your financial data lives only in your own private Neon database, never in this repository. Your connection string stays in `.env`, which is git-ignored, as is your private `PLAN.md`. Screenshots, tests and demos use generated sample data only.
+Your financial data lives only in your own private Neon database, never in this repository. If you connect an AI assistant, what you type to it and what the tools return are also sent to that assistant's provider. Your connection string stays in `.env`, which is git-ignored, as is your private `PLAN.md`. Screenshots, tests and demos use generated sample data only.
 
 ---
 

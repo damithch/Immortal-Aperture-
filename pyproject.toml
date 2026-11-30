@@ -9,6 +9,7 @@ description = "Cultivation-themed personal finance tracker backed by Neon Postgr
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "mcp[cli]>=1.2,<2",
     "psycopg[binary]>=3.2",
     "python-dotenv>=1.0",
 ]
@@ -20,7 +21,7 @@ dev = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["aperture*"]
+include = ["aperture*", "mcp_server*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
