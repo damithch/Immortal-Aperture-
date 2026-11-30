@@ -31,6 +31,11 @@ def test_normalize_category() -> None:
         ["add", "expense", "10", "food", "--date", "2026-13-01"],
         ["add", "expense", "10", "food", "--engine", "salary"],
         ["list", "--month", "December"],
+        ["set-balance", "lots"],
+        ["set-budget", "--income", "1000", "--savings", "100"],
+        ["set-budget", "--income", "1000", "--savings", "-1", "--next-income", "2026-12-25"],
+        ["add-bill", "rent", "0", "5"],
+        ["add-bill", "rent", "1000", "32"],
     ],
 )
 def test_bad_commands_are_rejected(argv: list[str]) -> None:
