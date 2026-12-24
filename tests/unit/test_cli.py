@@ -36,6 +36,7 @@ def test_normalize_category() -> None:
         ["set-budget", "--income", "1000", "--savings", "-1", "--next-income", "2026-12-25"],
         ["add-bill", "rent", "0", "5"],
         ["add-bill", "rent", "1000", "32"],
+        ["month", "--month", "2026-13"],
     ],
 )
 def test_bad_commands_are_rejected(argv: list[str]) -> None:
@@ -58,3 +59,9 @@ def test_same_host_ignores_pooling() -> None:
 
     assert same_host(direct, pooled)
     assert not same_host(direct, other)
+
+
+def test_month_parses_the_month() -> None:
+    args = build_parser().parse_args(["month", "--month", "2026-02"])
+
+    assert args.month == (date(2026, 2, 1), date(2026, 2, 28))

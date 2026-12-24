@@ -93,5 +93,26 @@ def today() -> str:
         return reports.today_report(conn, dt.date.today())
 
 
+@mcp.tool()
+def monthly_summary(month: str | None = None) -> str:
+    """Show one month's income, spending, savings, savings rate and spending per category.
+
+    Amounts are whole rupees. Savings is income minus spending, and can be negative.
+    The savings rate is savings as a share of income (0% when there was no income).
+
+    Args:
+        month: YYYY-MM, like 2026-12. Leave out for this month.
+    """
+    if month is None:
+        first = dt.date.today().replace(day=1)
+    else:
+        try:
+            first = dt.datetime.strptime(month, "%Y-%m").date()
+        except ValueError:
+            raise ToolError("month must look like YYYY-MM, for example 2026-12.") from None
+    with open_connection() as conn:
+        return reports.month_report(conn, first)
+
+
 if __name__ == "__main__":
     mcp.run()

@@ -1,10 +1,11 @@
 """Text shared by the CLI and the MCP server, so both always give the same answer."""
 
+from calendar import monthrange
 from datetime import date, timedelta
 
 import psycopg
 
-from aperture import db, primeval
+from aperture import db, ledger, primeval
 from aperture.models import Transaction
 
 
@@ -48,3 +49,25 @@ def today_report(conn: psycopg.Connection, today: date) -> str:
             f"Runway:               {'no spending yet' if runway is None else f'{runway} days'}",
         ]
     )
+
+
+def month_report(conn: psycopg.Connection, month: date) -> str:
+    """Load one month's transactions, run the ledger calculations and return the result as text."""
+    first = ledger.first_of_month(month)
+    last = first.replace(day=monthrange(first.year, first.month)[1])
+    transactions = db.list_transactions(conn, first, last)
+    if not transactions:
+        return f"No transactions in {first:%Y-%m}."
+
+    summary = ledger.monthly_summary(transactions, first)
+    lines = [
+        f"Month:     {first:%Y-%m}",
+        f"Income:    Rs {summary.income:>10,}",
+        f"Expenses:  Rs {summary.expenses:>10,}",
+        f"Savings:   Rs {summary.savings:>10,}  ({summary.savings_rate:.1%} of income)",
+    ]
+    totals = ledger.category_totals(transactions, first)
+    if totals:
+        lines += ["", "Spending by category:"]
+        lines += [f"  {category:<14} Rs {amount:>10,}" for category, amount in totals.items()]
+    return "\n".join(lines)

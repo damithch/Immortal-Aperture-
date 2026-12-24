@@ -44,6 +44,17 @@ class BalanceSnapshot:
     amount: int
 
 
+@dataclass(frozen=True)
+class MonthlySummary:
+    """Money in and out for one month. Amounts are whole rupees."""
+
+    month: date  # first day of the month
+    income: int
+    expenses: int
+    savings: int  # income - expenses, negative if you spent more than you earned
+    savings_rate: float  # savings / income, 0.0 when there was no income
+
+
 def normalize_category(category: str) -> str:
     """Trim and lowercase a category, so 'Food' and 'food' count as the same one."""
     cleaned = category.strip().lower()

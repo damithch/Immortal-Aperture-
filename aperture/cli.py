@@ -16,7 +16,7 @@ from aperture.models import (
     Transaction,
     normalize_category,
 )
-from aperture.reports import format_transaction, today_report
+from aperture.reports import format_transaction, month_report, today_report
 
 
 def positive_int(text: str) -> int:
@@ -80,6 +80,9 @@ def build_parser() -> argparse.ArgumentParser:
     bill.add_argument("due_day", type=due_day, help="day of the month, 1 to 31")
 
     commands.add_parser("today", help="show what you can safely spend today")
+
+    month = commands.add_parser("month", help="show a month's income, spending and savings")
+    month.add_argument("--month", type=month_range, help="YYYY-MM, default this month")
     return parser
 
 
@@ -135,6 +138,12 @@ def today_command(conn: psycopg.Connection, args: argparse.Namespace) -> str:
     return today_report(conn, date.today())
 
 
+def month_command(conn: psycopg.Connection, args: argparse.Namespace) -> str:
+    """Return the monthly summary for the chosen month."""
+    start, _ = args.month or month_range(f"{date.today():%Y-%m}")
+    return month_report(conn, start)
+
+
 COMMANDS = {
     "add": add_command,
     "list": list_command,
@@ -142,6 +151,7 @@ COMMANDS = {
     "set-budget": set_budget_command,
     "add-bill": add_bill_command,
     "today": today_command,
+    "month": month_command,
 }
 
 

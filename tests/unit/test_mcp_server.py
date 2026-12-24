@@ -24,10 +24,10 @@ def call(tool: str, arguments: dict[str, Any]) -> Any:
     return asyncio.run(server.mcp.call_tool(tool, arguments))
 
 
-def test_offers_only_the_two_tools() -> None:
+def test_offers_only_the_three_tools() -> None:
     tools = asyncio.run(server.mcp.list_tools())
 
-    assert {tool.name for tool in tools} == {"add_transaction", "today"}
+    assert {tool.name for tool in tools} == {"add_transaction", "today", "monthly_summary"}
     assert all(tool.description for tool in tools)
 
 
@@ -58,3 +58,9 @@ def test_database_errors_hide_connection_details(capsys: pytest.CaptureFixture[s
     output = capsys.readouterr()
     assert "secret" not in str(error.value) + output.out + output.err
     assert output.out == ""
+
+
+@pytest.mark.parametrize("bad", ["December", "2026-13", "2026/12", ""])
+def test_bad_month_is_refused_before_connecting(bad: str) -> None:
+    with pytest.raises(ToolError, match="YYYY-MM"):
+        call("monthly_summary", {"month": bad})
