@@ -66,6 +66,16 @@ class Rank:
     kind: str  # 'net_worth', 'fund', 'recurring_revenue' or 'salary'
 
 
+@dataclass(frozen=True)
+class ScenarioInput:
+    """Where a forecast starts: today's balance and a typical month. Amounts are whole rupees."""
+
+    start: int  # balance today
+    monthly_income: int
+    category_expenses: dict[str, int]  # typical spending per category in a month
+    annual_return: float = 0.0
+
+
 def normalize_category(category: str) -> str:
     """Trim and lowercase a category, so 'Food' and 'food' count as the same one."""
     cleaned = category.strip().lower()

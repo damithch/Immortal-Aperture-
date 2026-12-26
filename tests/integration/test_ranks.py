@@ -68,5 +68,5 @@ def test_cost_to_goal_falls_back_to_the_savings_target(conn: psycopg.Connection)
     db.save_budget_settings(conn, BudgetSettings(100_000, 0, date(2001, 7, 1)))
 
     assert "won't reach Rank 1" in cost_to_goal_report(conn, 1_000, TODAY)
-    assert "doesn't delay it" in cost_to_goal_report(conn, 1_000, TODAY, rank_number=2)
+    assert "don't move it" in cost_to_goal_report(conn, 1_000, TODAY, rank_number=2)
     assert cost_to_goal_report(conn, 1_000, TODAY, rank_number=9) == "There is no rank 9."

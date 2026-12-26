@@ -14,7 +14,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import Field
 
-from aperture import db, reports
+from aperture import cicada, db, reports
 from aperture.config import ConfigError
 from aperture.models import Transaction, normalize_category
 
@@ -141,6 +141,44 @@ def cost_to_goal(amount: Annotated[int, Field(gt=0)], rank: int | None = None) -
     """
     with open_connection() as conn:
         return reports.cost_to_goal_report(conn, amount, dt.date.today(), rank)
+
+
+@mcp.tool()
+def compare_scenarios(
+    scenarios: dict[str, dict[str, int | float | str]],
+    months: Annotated[int, Field(ge=1, le=600)] = 24,
+    target: Annotated[int, Field(gt=0)] | None = None,
+    rank: int | None = None,
+) -> str:
+    """Compare what-if scenarios with the user's current path (Spring Autumn Cicada).
+
+    The forecast starts from today's balance and a typical month (the average of the last
+    3 full months). For each scenario it shows the final balance and the month the target
+    is reached. A "baseline" row with no changes is always included, so don't add one.
+
+    Args:
+        scenarios: Name -> changes. Each change set can use:
+            income_change: whole rupees added to monthly income (negative to remove).
+            expense_cut_pct: share of spending cut, from 0 to 1 (0.2 means 20%).
+            category: cut only this spending category, like "food" (needs expense_cut_pct).
+            from_month: month the changes start, 1 for the first month (default).
+            Example: {"raise": {"income_change": 50000, "from_month": 6},
+                      "less food": {"expense_cut_pct": 0.2, "category": "food"}}
+        months: How many months to forecast, default 24.
+        target: Target balance in whole rupees. Leave out to use a rank.
+        rank: Rank number to aim for. Leave out both target and rank for the next
+            net worth or fund rank not reached yet.
+    """
+    if not scenarios:
+        raise ToolError("Give at least one scenario.")
+    try:
+        cleaned = {name: cicada.validate_overrides(changes) for name, changes in scenarios.items()}
+        if cicada.BASELINE in cleaned:
+            raise ValueError("'baseline' is always included; give your scenario another name.")
+    except ValueError as error:
+        raise ToolError(str(error)) from None
+    with open_connection() as conn:
+        return reports.scenarios_report(conn, cleaned, dt.date.today(), months, target, rank)
 
 
 if __name__ == "__main__":

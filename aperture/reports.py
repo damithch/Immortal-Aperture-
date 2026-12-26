@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 import psycopg
 
-from aperture import db, ledger, primeval, wisdom
+from aperture import cicada, db, ledger, primeval, wisdom
 from aperture.models import Rank, Transaction
 
 STATUS_TEXT = {"ahead": "ahead", "on_track": "on track", "behind": "behind"}
@@ -165,6 +165,24 @@ def ranks_report(conn: psycopg.Connection, today: date) -> str:
     return "\n\n".join(blocks)
 
 
+def savings_rank(conn: psycopg.Connection, balance: int, rank_number: int | None) -> Rank | str:
+    """Return the rank numbered `rank_number`, or else the first net worth or fund rank not
+    reached yet. Returns a message instead when there's no such savings rank."""
+    ranks = db.list_ranks(conn)
+    if rank_number is not None:
+        rank = next((r for r in ranks if r.rank == rank_number), None)
+        if rank is None:
+            return f"There is no rank {rank_number}."
+        if rank.kind not in wisdom.BALANCE_KINDS:
+            return (
+                f"Rank {rank.rank} ({rank.name}) tracks {KIND_TEXT[rank.kind]}, "
+                "so spending and saving don't move it."
+            )
+        return rank
+    rank = next((r for r in ranks if r.kind in wisdom.BALANCE_KINDS and r.target > balance), None)
+    return rank or "No net worth or fund rank left to reach. Add one with add-rank."
+
+
 def cost_to_goal_report(
     conn: psycopg.Connection, amount: int, today: date, rank_number: int | None = None
 ) -> str:
@@ -176,22 +194,9 @@ def cost_to_goal_report(
     if balance is None:
         return "No balance yet. Run set-balance first."
 
-    ranks = db.list_ranks(conn)
-    if rank_number is not None:
-        rank = next((r for r in ranks if r.rank == rank_number), None)
-        if rank is None:
-            return f"There is no rank {rank_number}."
-        if rank.kind not in wisdom.BALANCE_KINDS:
-            return (
-                f"Rank {rank.rank} ({rank.name}) tracks {KIND_TEXT[rank.kind]}, "
-                "so spending doesn't delay it."
-            )
-    else:
-        rank = next(
-            (r for r in ranks if r.kind in wisdom.BALANCE_KINDS and r.target > balance), None
-        )
-        if rank is None:
-            return "No net worth or fund rank left to reach. Add one with add-rank."
+    rank = savings_rank(conn, balance, rank_number)
+    if isinstance(rank, str):
+        return rank
 
     saving = monthly_saving_estimate(conn, today)
     if saving is None:
@@ -214,3 +219,55 @@ def cost_to_goal_report(
             f"Based on saving Rs {saving:,} a month.",
         ]
     )
+
+
+def scenarios_report(
+    conn: psycopg.Connection,
+    scenarios: dict[str, dict],
+    today: date,
+    months: int = 24,
+    target: int | None = None,
+    rank_number: int | None = None,
+) -> str:
+    """Compare what-if scenarios with your current path over `months`.
+
+    The target is `target` if given, else rank `rank_number`, else your next savings rank.
+    """
+    balance = current_balance(conn, today)
+    if balance is None:
+        return "No balance yet. Run set-balance first."
+
+    if target is not None:
+        goal = f"Rs {target:,}"
+    else:
+        rank = savings_rank(conn, balance, rank_number)
+        if isinstance(rank, str):
+            return rank
+        target, goal = rank.target, f"Rank {rank.rank} ({rank.name}), Rs {rank.target:,}"
+
+    history = ledger.previous_months(today, 3)
+    transactions = db.list_transactions(
+        conn, history[0], ledger.first_of_month(today) - timedelta(days=1)
+    )
+    annual_return = db.get_assumption(conn, "annual_return") or 0.0
+    baseline = cicada.baseline_from_history(balance, transactions, history, annual_return)
+    if baseline is None:
+        return "No transactions in the last 3 full months, so there's no typical month yet."
+
+    rows = cicada.compare_scenarios(baseline, scenarios, target, months)
+    spending = sum(baseline.category_expenses.values())
+    lines = [
+        f"Target: {goal}. Starting from Rs {balance:,}, over {months} months.",
+        f"Typical month: income Rs {baseline.monthly_income:,}, spending Rs {spending:,}.",
+        "",
+    ]
+    for row in rows:
+        reached = row["months_to_target"]
+        if reached is None:
+            when = f"not within {months} months"
+        elif reached == 0:
+            when = "already reached"
+        else:
+            when = f"reaches it in month {reached}"
+        lines.append(f"  {row['name']:<16} Rs {row['final_balance']:>12,}  {when}")
+    return "\n".join(lines)

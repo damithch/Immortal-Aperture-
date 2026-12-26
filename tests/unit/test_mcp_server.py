@@ -24,7 +24,7 @@ def call(tool: str, arguments: dict[str, Any]) -> Any:
     return asyncio.run(server.mcp.call_tool(tool, arguments))
 
 
-def test_offers_only_the_five_tools() -> None:
+def test_offers_only_the_six_tools() -> None:
     tools = asyncio.run(server.mcp.list_tools())
 
     assert {tool.name for tool in tools} == {
@@ -33,6 +33,7 @@ def test_offers_only_the_five_tools() -> None:
         "monthly_summary",
         "rank_status",
         "cost_to_goal",
+        "compare_scenarios",
     }
     assert all(tool.description for tool in tools)
 
@@ -76,4 +77,31 @@ def test_bad_month_is_refused_before_connecting(bad: str) -> None:
 def test_bad_cost_to_goal_input_is_refused_before_connecting(bad: dict[str, Any]) -> None:
     with pytest.raises(ToolError) as error:
         call("cost_to_goal", {"amount": 5_000, **bad})
+    assert "database request failed" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {},
+        {"baseline": {}},
+        {"raise": {"salary": 5}},
+        {"raise": {"income_change": 10.5}},
+        {"cut": {"expense_cut_pct": 1.5}},
+        {"cut": {"category": "food"}},
+        {"later": {"income_change": 5, "from_month": 0}},
+    ],
+)
+def test_bad_scenarios_are_refused_before_connecting(bad: dict[str, Any]) -> None:
+    with pytest.raises(ToolError) as error:
+        call("compare_scenarios", {"scenarios": bad})
+    assert "database request failed" not in str(error.value)
+
+
+@pytest.mark.parametrize("bad", [{"months": 0}, {"months": 601}, {"target": 0}])
+def test_bad_scenario_options_are_refused_before_connecting(bad: dict[str, Any]) -> None:
+    scenarios = {"raise": {"income_change": 5_000}}
+
+    with pytest.raises(ToolError) as error:
+        call("compare_scenarios", {"scenarios": scenarios, **bad})
     assert "database request failed" not in str(error.value)
