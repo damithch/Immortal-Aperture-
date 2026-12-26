@@ -76,6 +76,17 @@ class ScenarioInput:
     annual_return: float = 0.0
 
 
+@dataclass(frozen=True)
+class ForecastEntry:
+    """A saving prediction for one month, and what really happened once the month is over."""
+
+    made_on: date
+    for_month: date  # first day of the month
+    predicted_saving: int
+    actual_saving: int | None = None  # filled in after the month ends
+    id: int | None = None  # set by the database when saved
+
+
 def normalize_category(category: str) -> str:
     """Trim and lowercase a category, so 'Food' and 'food' count as the same one."""
     cleaned = category.strip().lower()

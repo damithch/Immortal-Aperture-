@@ -6,7 +6,7 @@ from datetime import date, timedelta
 import psycopg
 
 from aperture import cicada, db, ledger, primeval, wisdom
-from aperture.models import Rank, Transaction
+from aperture.models import ForecastEntry, Rank, Transaction
 
 STATUS_TEXT = {"ahead": "ahead", "on_track": "on track", "behind": "behind"}
 KIND_TEXT = {
@@ -270,4 +270,55 @@ def scenarios_report(
         else:
             when = f"reaches it in month {reached}"
         lines.append(f"  {row['name']:<16} Rs {row['final_balance']:>12,}  {when}")
+    return "\n".join(lines)
+
+
+def log_forecast(conn: psycopg.Connection, today: date) -> str:
+    """The monthly job: fill in actuals for months that are over, then predict this month.
+
+    Safe to run more than once: a month only ever gets one prediction, and an actual is
+    filled in only once.
+    """
+    lines = []
+    entries = db.list_forecasts(conn)
+    for month in wisdom.months_needing_actuals(entries, today):
+        last = month.replace(day=monthrange(month.year, month.month)[1])
+        actual = ledger.monthly_summary(db.list_transactions(conn, month, last), month).savings
+        db.fill_actual_saving(conn, month, actual)
+        predicted = next(e.predicted_saving for e in entries if e.for_month == month)
+        lines.append(f"Filled in {month:%Y-%m}: predicted Rs {predicted:,}, actual Rs {actual:,}.")
+
+    this_month = ledger.first_of_month(today)
+    if any(e.for_month == this_month for e in entries):
+        lines.append(f"Already have a prediction for {this_month:%Y-%m}.")
+        return "\n".join(lines)
+
+    predicted = monthly_saving_estimate(conn, today)
+    if predicted is None:
+        lines.append("No savings history or budget yet, so no prediction. Run set-budget first.")
+        return "\n".join(lines)
+    db.insert_forecast(conn, ForecastEntry(today, this_month, predicted))
+    lines.append(f"Saved prediction for {this_month:%Y-%m}: Rs {predicted:,}.")
+    return "\n".join(lines)
+
+
+def forecasts_report(conn: psycopg.Connection) -> str:
+    """Show each month's predicted and actual saving, and how far off the predictions were."""
+    entries = db.list_forecasts(conn)
+    if not entries:
+        return "No predictions yet. Run log-forecast."
+
+    lines = ["Month     Predicted        Actual           Difference"]
+    for e in entries:
+        if e.actual_saving is None:
+            lines.append(f"{e.for_month:%Y-%m}   Rs {e.predicted_saving:>10,}  pending")
+        else:
+            diff = e.actual_saving - e.predicted_saving
+            lines.append(
+                f"{e.for_month:%Y-%m}   Rs {e.predicted_saving:>10,}  "
+                f"Rs {e.actual_saving:>10,}  {diff:+,}"
+            )
+    miss = wisdom.average_miss(entries)
+    if miss is not None:
+        lines += ["", f"On average the prediction was off by Rs {miss:,}."]
     return "\n".join(lines)

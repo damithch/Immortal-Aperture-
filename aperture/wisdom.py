@@ -4,7 +4,7 @@ import math
 from collections.abc import Iterator
 from datetime import date, timedelta
 
-from aperture.models import Rank, Transaction
+from aperture.models import ForecastEntry, Rank, Transaction
 
 MAX_MONTHS = 1200  # 100 years: past this, a target counts as unreachable
 DAYS_PER_MONTH = 365.25 / 12
@@ -151,3 +151,26 @@ def income_last_30_days(transactions: list[Transaction], engine: str, today: dat
 def average_saving(savings: list[int]) -> int:
     """Average of monthly savings, rounded down; 0 when there are none."""
     return sum(savings) // len(savings) if savings else 0
+
+
+def predict_saving(past_savings: list[int]) -> int:
+    """Predict next month's saving: the average of the past months given (0 if none)."""
+    return average_saving(past_savings)
+
+
+def months_needing_actuals(entries: list[ForecastEntry], today: date) -> list[date]:
+    """Months that are over but whose actual saving isn't filled in yet, oldest first."""
+    this_month = today.replace(day=1)
+    months = {e.for_month for e in entries if e.actual_saving is None and e.for_month < this_month}
+    return sorted(months)
+
+
+def average_miss(entries: list[ForecastEntry]) -> int | None:
+    """Average gap between predicted and actual saving, ignoring direction.
+
+    Only months with an actual count. None if there are none yet.
+    """
+    gaps = [
+        abs(e.actual_saving - e.predicted_saving) for e in entries if e.actual_saving is not None
+    ]
+    return sum(gaps) // len(gaps) if gaps else None

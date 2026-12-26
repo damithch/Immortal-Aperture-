@@ -87,6 +87,7 @@ cp .env.example .env                 # then set DATABASE_URL to your Neon connec
 python -m aperture.migrate           # create the tables
 python scripts/seed_demo.py          # optional: fake demo data (never on the main branch)
 python -m aperture.cli today         # see today's safe-to-spend
+python -m aperture.cli log-forecast  # once a month: predict this month, fill in last month
 pytest tests/unit                    # run the unit tests (no database needed)
 ```
 

@@ -17,7 +17,14 @@ from aperture.models import (
     Transaction,
     normalize_category,
 )
-from aperture.reports import format_transaction, month_report, ranks_report, today_report
+from aperture.reports import (
+    forecasts_report,
+    format_transaction,
+    log_forecast,
+    month_report,
+    ranks_report,
+    today_report,
+)
 
 
 def positive_int(text: str) -> int:
@@ -95,6 +102,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     commands.add_parser("ranks", help="show your progress on every rank")
+
+    commands.add_parser(
+        "log-forecast", help="monthly job: fill in last month's actual, predict this month"
+    )
+    commands.add_parser("forecasts", help="show predicted and actual savings by month")
     return parser
 
 
@@ -169,6 +181,16 @@ def ranks_command(conn: psycopg.Connection, args: argparse.Namespace) -> str:
     return ranks_report(conn, date.today())
 
 
+def log_forecast_command(conn: psycopg.Connection, args: argparse.Namespace) -> str:
+    """Run the monthly forecast job and say what it did."""
+    return log_forecast(conn, date.today())
+
+
+def forecasts_command(conn: psycopg.Connection, args: argparse.Namespace) -> str:
+    """Return predicted and actual savings by month."""
+    return forecasts_report(conn)
+
+
 COMMANDS = {
     "add": add_command,
     "list": list_command,
@@ -179,6 +201,8 @@ COMMANDS = {
     "month": month_command,
     "add-rank": add_rank_command,
     "ranks": ranks_command,
+    "log-forecast": log_forecast_command,
+    "forecasts": forecasts_command,
 }
 
 

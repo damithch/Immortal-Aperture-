@@ -4,13 +4,16 @@ from datetime import date
 
 import pytest
 
-from aperture.models import Rank, Transaction
+from aperture.models import ForecastEntry, Rank, Transaction
 from aperture.wisdom import (
+    average_miss,
     average_saving,
     exact_months_to_target,
     income_last_30_days,
     months_between,
+    months_needing_actuals,
     months_to_target,
+    predict_saving,
     project_balance,
     purchase_delay_days,
     rank_status,
@@ -142,3 +145,28 @@ def test_income_last_30_days_counts_one_engine() -> None:
 def test_average_saving() -> None:
     assert average_saving([60_000, 30_000, 0]) == 30_000
     assert average_saving([]) == 0
+
+
+def entry(month: int, predicted: int, actual: int | None = None) -> ForecastEntry:
+    return ForecastEntry(date(2001, month, 1), date(2001, month, 1), predicted, actual)
+
+
+def test_predict_saving_is_the_recent_average() -> None:
+    assert predict_saving([60_000, 50_000, 40_000]) == 50_000
+    assert predict_saving([]) == 0
+
+
+def test_months_needing_actuals_skips_this_month_and_filled_ones() -> None:
+    entries = [entry(5, 100), entry(3, 100, actual=90), entry(4, 100), entry(6, 100)]
+
+    assert months_needing_actuals(entries, date(2001, 6, 15)) == [
+        date(2001, 4, 1),
+        date(2001, 5, 1),
+    ]
+
+
+def test_average_miss_ignores_direction_and_pending_months() -> None:
+    entries = [entry(3, 60_000, 55_000), entry(4, 60_000, 70_000), entry(5, 60_000)]
+
+    assert average_miss(entries) == 7_500
+    assert average_miss([entry(5, 60_000)]) is None

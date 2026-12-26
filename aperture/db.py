@@ -11,6 +11,7 @@ from aperture.models import (
     BalanceSnapshot,
     Bill,
     BudgetSettings,
+    ForecastEntry,
     Rank,
     Transaction,
     normalize_category,
@@ -206,3 +207,38 @@ def get_assumption(conn: psycopg.Connection, key: str) -> float | None:
     """Return one assumption (like annual_return), or None if it hasn't been set."""
     row = conn.execute("SELECT value FROM assumptions WHERE key = %s", (key,)).fetchone()
     return None if row is None else row[0]
+
+
+def insert_forecast(conn: psycopg.Connection, entry: ForecastEntry) -> None:
+    """Save a saving prediction for one month."""
+    conn.execute(
+        """
+        INSERT INTO forecast_log (made_on, for_month, predicted_saving, actual_saving)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (entry.made_on, entry.for_month, entry.predicted_saving, entry.actual_saving),
+    )
+
+
+def list_forecasts(conn: psycopg.Connection) -> list[ForecastEntry]:
+    """Return every prediction, oldest month first."""
+    with conn.cursor(row_factory=class_row(ForecastEntry)) as cur:
+        cur.execute(
+            """
+            SELECT id, made_on, for_month, predicted_saving, actual_saving
+            FROM forecast_log
+            ORDER BY for_month, id
+            """
+        )
+        return cur.fetchall()
+
+
+def fill_actual_saving(conn: psycopg.Connection, for_month: date, actual: int) -> None:
+    """Fill in the actual saving for a month's predictions that don't have one yet."""
+    conn.execute(
+        """
+        UPDATE forecast_log SET actual_saving = %s
+        WHERE for_month = %s AND actual_saving IS NULL
+        """,
+        (actual, for_month),
+    )

@@ -42,6 +42,8 @@ def test_normalize_category() -> None:
         ["add-rank", "1", "Foundation", "0", "2027-06-30", "--kind", "fund"],
         ["add-rank", "1", "Foundation", "1000000", "June", "--kind", "fund"],
         ["add-rank", "1", "Foundation", "1000000", "2027-06-30", "--kind", "car"],
+        ["log-forecast", "2026-12"],
+        ["forecasts", "--month", "2026-12"],
     ],
 )
 def test_bad_commands_are_rejected(argv: list[str]) -> None:
