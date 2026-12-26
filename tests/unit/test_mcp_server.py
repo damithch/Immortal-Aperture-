@@ -24,10 +24,16 @@ def call(tool: str, arguments: dict[str, Any]) -> Any:
     return asyncio.run(server.mcp.call_tool(tool, arguments))
 
 
-def test_offers_only_the_three_tools() -> None:
+def test_offers_only_the_five_tools() -> None:
     tools = asyncio.run(server.mcp.list_tools())
 
-    assert {tool.name for tool in tools} == {"add_transaction", "today", "monthly_summary"}
+    assert {tool.name for tool in tools} == {
+        "add_transaction",
+        "today",
+        "monthly_summary",
+        "rank_status",
+        "cost_to_goal",
+    }
     assert all(tool.description for tool in tools)
 
 
@@ -64,3 +70,10 @@ def test_database_errors_hide_connection_details(capsys: pytest.CaptureFixture[s
 def test_bad_month_is_refused_before_connecting(bad: str) -> None:
     with pytest.raises(ToolError, match="YYYY-MM"):
         call("monthly_summary", {"month": bad})
+
+
+@pytest.mark.parametrize("bad", [{"amount": 0}, {"amount": -100}, {"amount": 9.5}, {"rank": "one"}])
+def test_bad_cost_to_goal_input_is_refused_before_connecting(bad: dict[str, Any]) -> None:
+    with pytest.raises(ToolError) as error:
+        call("cost_to_goal", {"amount": 5_000, **bad})
+    assert "database request failed" not in str(error.value)

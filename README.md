@@ -109,7 +109,7 @@ In Claude Desktop, open **Settings → Developer → Edit Config**, add this wit
 
 On macOS or Linux, use `/path/to/immortal-aperture/.venv/bin/python`. The server uses the `DATABASE_URL` in your `.env`.
 
-`add_transaction` and `today` work now. The other tools below are planned.
+`add_transaction`, `today`, `monthly_summary`, `rank_status` and `cost_to_goal` work now. `compare_scenarios` is planned.
 
 ---
 

@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from aperture.ledger import category_totals, monthly_summary
+from aperture.ledger import category_totals, monthly_summary, previous_months
 from aperture.models import Transaction
 
 MONTH = date(2001, 5, 1)
@@ -85,3 +85,11 @@ def test_category_totals_adds_expenses_per_category_biggest_first() -> None:
 
 def test_category_totals_empty_month() -> None:
     assert category_totals([], MONTH) == {}
+
+
+def test_previous_months_crosses_the_year() -> None:
+    assert previous_months(date(2001, 2, 14), 3) == [
+        date(2000, 11, 1),
+        date(2000, 12, 1),
+        date(2001, 1, 1),
+    ]

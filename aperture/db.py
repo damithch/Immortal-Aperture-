@@ -11,6 +11,7 @@ from aperture.models import (
     BalanceSnapshot,
     Bill,
     BudgetSettings,
+    Rank,
     Transaction,
     normalize_category,
 )
@@ -169,3 +170,39 @@ def list_active_bills(conn: psycopg.Connection) -> list[Bill]:
             "SELECT name, amount, due_day FROM fixed_bills WHERE active ORDER BY due_day, id"
         )
         return cur.fetchall()
+
+
+def earliest_balance(conn: psycopg.Connection) -> BalanceSnapshot | None:
+    """Return the first balance snapshot ever saved, or None if there isn't one."""
+    with conn.cursor(row_factory=class_row(BalanceSnapshot)) as cur:
+        cur.execute("SELECT date, amount FROM balance_snapshots ORDER BY date, id LIMIT 1")
+        return cur.fetchone()
+
+
+def save_rank(conn: psycopg.Connection, rank: Rank) -> None:
+    """Save a rank, replacing any earlier rank with the same number."""
+    conn.execute(
+        """
+        INSERT INTO ranks (rank, name, target, deadline, kind)
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (rank) DO UPDATE SET
+          name = EXCLUDED.name,
+          target = EXCLUDED.target,
+          deadline = EXCLUDED.deadline,
+          kind = EXCLUDED.kind
+        """,
+        (rank.rank, rank.name, rank.target, rank.deadline, rank.kind),
+    )
+
+
+def list_ranks(conn: psycopg.Connection) -> list[Rank]:
+    """Return every rank, lowest number first."""
+    with conn.cursor(row_factory=class_row(Rank)) as cur:
+        cur.execute("SELECT rank, name, target, deadline, kind FROM ranks ORDER BY rank")
+        return cur.fetchall()
+
+
+def get_assumption(conn: psycopg.Connection, key: str) -> float | None:
+    """Return one assumption (like annual_return), or None if it hasn't been set."""
+    row = conn.execute("SELECT value FROM assumptions WHERE key = %s", (key,)).fetchone()
+    return None if row is None else row[0]

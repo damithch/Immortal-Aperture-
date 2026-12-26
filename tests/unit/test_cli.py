@@ -37,6 +37,11 @@ def test_normalize_category() -> None:
         ["add-bill", "rent", "0", "5"],
         ["add-bill", "rent", "1000", "32"],
         ["month", "--month", "2026-13"],
+        ["add-rank", "1", "Foundation", "1000000", "2027-06-30"],
+        ["add-rank", "0", "Foundation", "1000000", "2027-06-30", "--kind", "fund"],
+        ["add-rank", "1", "Foundation", "0", "2027-06-30", "--kind", "fund"],
+        ["add-rank", "1", "Foundation", "1000000", "June", "--kind", "fund"],
+        ["add-rank", "1", "Foundation", "1000000", "2027-06-30", "--kind", "car"],
     ],
 )
 def test_bad_commands_are_rejected(argv: list[str]) -> None:
@@ -65,3 +70,11 @@ def test_month_parses_the_month() -> None:
     args = build_parser().parse_args(["month", "--month", "2026-02"])
 
     assert args.month == (date(2026, 2, 1), date(2026, 2, 28))
+
+
+def test_add_rank_parses_options() -> None:
+    argv = ["add-rank", "3", "Foundation", "1000000", "2027-06-30", "--kind", "fund"]
+    args = build_parser().parse_args(argv)
+
+    assert (args.rank, args.name, args.target, args.kind) == (3, "Foundation", 1_000_000, "fund")
+    assert args.deadline == date(2027, 6, 30)

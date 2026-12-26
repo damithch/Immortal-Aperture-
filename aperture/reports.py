@@ -5,8 +5,16 @@ from datetime import date, timedelta
 
 import psycopg
 
-from aperture import db, ledger, primeval
-from aperture.models import Transaction
+from aperture import db, ledger, primeval, wisdom
+from aperture.models import Rank, Transaction
+
+STATUS_TEXT = {"ahead": "ahead", "on_track": "on track", "behind": "behind"}
+KIND_TEXT = {
+    "net_worth": "net worth",
+    "fund": "fund",
+    "recurring_revenue": "side income, last 30 days",
+    "salary": "salary, last 30 days",
+}
 
 
 def format_transaction(transaction: Transaction) -> str:
@@ -71,3 +79,138 @@ def month_report(conn: psycopg.Connection, month: date) -> str:
         lines += ["", "Spending by category:"]
         lines += [f"  {category:<14} Rs {amount:>10,}" for category, amount in totals.items()]
     return "\n".join(lines)
+
+
+def current_balance(conn: psycopg.Connection, today: date) -> int | None:
+    """Balance at the end of `today`: the newest snapshot plus everything logged since."""
+    snapshot = db.latest_balance(conn, today)
+    if snapshot is None:
+        return None
+    transactions = db.list_transactions(conn, snapshot.date, today)
+    return primeval.balance_at_start_of(
+        today + timedelta(days=1), snapshot.amount, snapshot.date, transactions
+    )
+
+
+def monthly_saving_estimate(conn: psycopg.Connection, today: date) -> int | None:
+    """Average savings over the last 3 full months that have transactions.
+
+    Falls back to the savings target from set-budget, or None if there's neither.
+    """
+    months = ledger.previous_months(today, 3)
+    transactions = db.list_transactions(
+        conn, months[0], ledger.first_of_month(today) - timedelta(days=1)
+    )
+    savings = [
+        ledger.monthly_summary(transactions, month).savings
+        for month in months
+        if any(ledger.in_month(t, month) for t in transactions)
+    ]
+    if savings:
+        return wisdom.average_saving(savings)
+    settings = db.get_budget_settings(conn)
+    return None if settings is None else settings.savings_target
+
+
+def rank_values(
+    conn: psycopg.Connection, rank: Rank, today: date, balance: int | None
+) -> tuple[int, int, date] | None:
+    """Return (current value, start value, start date) for a rank, or None without a balance.
+
+    Balance ranks start from your first balance snapshot. Income ranks start from 0 on the
+    day you logged your first transaction.
+    """
+    if rank.kind in wisdom.BALANCE_KINDS:
+        first = db.earliest_balance(conn)
+        if balance is None or first is None:
+            return None
+        return balance, first.amount, first.date
+
+    window_start = today - timedelta(days=wisdom.REVENUE_WINDOW_DAYS - 1)
+    transactions = db.list_transactions(conn, window_start, today)
+    current = wisdom.income_last_30_days(transactions, wisdom.INCOME_KINDS[rank.kind], today)
+    return current, 0, db.first_transaction_date(conn) or today
+
+
+def ranks_report(conn: psycopg.Connection, today: date) -> str:
+    """Show every rank with its progress, status, and the monthly saving it needs."""
+    ranks = db.list_ranks(conn)
+    if not ranks:
+        return "No ranks yet. Add one with add-rank."
+
+    balance = current_balance(conn, today)
+    annual_return = db.get_assumption(conn, "annual_return") or 0.0
+    blocks = []
+    for rank in ranks:
+        head = f"Rank {rank.rank}  {rank.name} ({KIND_TEXT[rank.kind]})"
+        values = rank_values(conn, rank, today, balance)
+        if values is None:
+            blocks.append(f"{head}\n  No balance yet. Run set-balance first.")
+            continue
+
+        current, start_value, start_date = values
+        status = wisdom.rank_status(rank, current, start_value, start_date, today)
+        lines = [
+            head,
+            f"  Rs {current:,} of Rs {rank.target:,} ({current / rank.target:.0%}), "
+            f"{STATUS_TEXT[status]}, due {rank.deadline}",
+        ]
+        months_left = wisdom.months_between(today, rank.deadline)
+        if rank.kind in wisdom.BALANCE_KINDS and current < rank.target and months_left > 0:
+            needed = wisdom.required_monthly_saving(
+                current, rank.target, months_left, annual_return
+            )
+            lines.append(f"  Save Rs {needed:,} a month to reach it in time.")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+def cost_to_goal_report(
+    conn: psycopg.Connection, amount: int, today: date, rank_number: int | None = None
+) -> str:
+    """Say how many days spending `amount` today delays a savings rank.
+
+    Uses the rank given, or else the first net worth or fund rank you haven't reached yet.
+    """
+    balance = current_balance(conn, today)
+    if balance is None:
+        return "No balance yet. Run set-balance first."
+
+    ranks = db.list_ranks(conn)
+    if rank_number is not None:
+        rank = next((r for r in ranks if r.rank == rank_number), None)
+        if rank is None:
+            return f"There is no rank {rank_number}."
+        if rank.kind not in wisdom.BALANCE_KINDS:
+            return (
+                f"Rank {rank.rank} ({rank.name}) tracks {KIND_TEXT[rank.kind]}, "
+                "so spending doesn't delay it."
+            )
+    else:
+        rank = next(
+            (r for r in ranks if r.kind in wisdom.BALANCE_KINDS and r.target > balance), None
+        )
+        if rank is None:
+            return "No net worth or fund rank left to reach. Add one with add-rank."
+
+    saving = monthly_saving_estimate(conn, today)
+    if saving is None:
+        return "No savings history or budget yet. Run set-budget first."
+    annual_return = db.get_assumption(conn, "annual_return") or 0.0
+    delay = wisdom.purchase_delay_days(balance, saving, rank.target, amount, annual_return)
+    name = f"Rank {rank.rank} ({rank.name})"
+    if delay is None:
+        return (
+            f"Saving Rs {saving:,} a month, you won't reach {name} at all, "
+            f"so Rs {amount:,} just moves you further from it."
+        )
+
+    before = wisdom.months_to_target(balance, saving, rank.target, annual_return)
+    after = wisdom.months_to_target(balance - amount, saving, rank.target, annual_return)
+    return "\n".join(
+        [
+            f"Spending Rs {amount:,} delays {name} by about {delay} day{'s' * (delay != 1)}.",
+            f"Months to reach it: {before} without it, {after} with it.",
+            f"Based on saving Rs {saving:,} a month.",
+        ]
+    )

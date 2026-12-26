@@ -42,3 +42,13 @@ def category_totals(transactions: list[Transaction], month: date) -> dict[str, i
         if t.type == "expense" and in_month(t, month):
             totals[t.category] = totals.get(t.category, 0) + t.amount
     return dict(sorted(totals.items(), key=lambda item: (-item[1], item[0])))
+
+
+def previous_months(today: date, count: int) -> list[date]:
+    """First days of the `count` full months before the month `today` is in, oldest first."""
+    months = []
+    year, month = today.year, today.month
+    for _ in range(count):
+        year, month = (year - 1, 12) if month == 1 else (year, month - 1)
+        months.append(date(year, month, 1))
+    return months[::-1]

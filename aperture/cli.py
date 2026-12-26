@@ -13,10 +13,11 @@ from aperture.models import (
     BalanceSnapshot,
     Bill,
     BudgetSettings,
+    Rank,
     Transaction,
     normalize_category,
 )
-from aperture.reports import format_transaction, month_report, today_report
+from aperture.reports import format_transaction, month_report, ranks_report, today_report
 
 
 def positive_int(text: str) -> int:
@@ -83,6 +84,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     month = commands.add_parser("month", help="show a month's income, spending and savings")
     month.add_argument("--month", type=month_range, help="YYYY-MM, default this month")
+
+    rank = commands.add_parser("add-rank", help="save a rank (a goal with a deadline)")
+    rank.add_argument("rank", type=positive_int, help="rank number, 1 is the first")
+    rank.add_argument("name")
+    rank.add_argument("target", type=positive_int, help="whole rupees")
+    rank.add_argument("deadline", type=date.fromisoformat, help="YYYY-MM-DD")
+    rank.add_argument(
+        "--kind", required=True, choices=["net_worth", "fund", "recurring_revenue", "salary"]
+    )
+
+    commands.add_parser("ranks", help="show your progress on every rank")
     return parser
 
 
@@ -144,6 +156,19 @@ def month_command(conn: psycopg.Connection, args: argparse.Namespace) -> str:
     return month_report(conn, start)
 
 
+def add_rank_command(conn: psycopg.Connection, args: argparse.Namespace) -> str:
+    """Save a rank and return a confirmation."""
+    db.save_rank(conn, Rank(args.rank, args.name, args.target, args.deadline, args.kind))
+    return (
+        f"Saved rank {args.rank}: {args.name}, Rs {args.target:,} ({args.kind}) by {args.deadline}."
+    )
+
+
+def ranks_command(conn: psycopg.Connection, args: argparse.Namespace) -> str:
+    """Return progress on every rank."""
+    return ranks_report(conn, date.today())
+
+
 COMMANDS = {
     "add": add_command,
     "list": list_command,
@@ -152,6 +177,8 @@ COMMANDS = {
     "add-bill": add_bill_command,
     "today": today_command,
     "month": month_command,
+    "add-rank": add_rank_command,
+    "ranks": ranks_command,
 }
 
 

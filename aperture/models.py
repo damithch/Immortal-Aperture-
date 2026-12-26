@@ -55,6 +55,17 @@ class MonthlySummary:
     savings_rate: float  # savings / income, 0.0 when there was no income
 
 
+@dataclass(frozen=True)
+class Rank:
+    """A cultivation rank: a money goal with a deadline."""
+
+    rank: int
+    name: str
+    target: int
+    deadline: date
+    kind: str  # 'net_worth', 'fund', 'recurring_revenue' or 'salary'
+
+
 def normalize_category(category: str) -> str:
     """Trim and lowercase a category, so 'Food' and 'food' count as the same one."""
     cleaned = category.strip().lower()

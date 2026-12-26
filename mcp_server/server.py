@@ -114,5 +114,34 @@ def monthly_summary(month: str | None = None) -> str:
         return reports.month_report(conn, first)
 
 
+@mcp.tool()
+def rank_status() -> str:
+    """Show progress on every cultivation rank (the user's money goals).
+
+    For each rank: current value, target, percent done, and status. Status is "ahead",
+    "on track" or "behind", compared with steady progress from the start date to the
+    deadline. Net worth and fund ranks also show the monthly saving needed to make the
+    deadline. Amounts are whole rupees.
+    """
+    with open_connection() as conn:
+        return reports.ranks_report(conn, dt.date.today())
+
+
+@mcp.tool()
+def cost_to_goal(amount: Annotated[int, Field(gt=0)], rank: int | None = None) -> str:
+    """Say how many days a purchase would delay reaching a savings rank.
+
+    Use it when the user is thinking about buying something. It's an estimate based on
+    their average monthly savings over the last 3 months.
+
+    Args:
+        amount: The purchase price, whole rupees, greater than zero.
+        rank: The rank number to check. Leave out for the next net worth or fund rank
+            not reached yet.
+    """
+    with open_connection() as conn:
+        return reports.cost_to_goal_report(conn, amount, dt.date.today(), rank)
+
+
 if __name__ == "__main__":
     mcp.run()
