@@ -35,7 +35,7 @@ CLI (cli.py) ─────────────────┼──► ape
 (later) api/ + web/ ──────────┘
 ```
 
-**Golden rule:** calculations live only in pure functions in `aperture/` (`primeval.py`, `ledger.py`, `wisdom.py`, `cicada.py`). They take plain values or dataclasses and **never touch the database**. Only `aperture/db.py` talks to Neon. The CLI, MCP server and API are thin wrappers that load data, call the pure functions, and return results.
+**Golden rule:** calculations live only in pure functions in `aperture/` (`primeval.py`, `ledger.py`, `wisdom.py`, `cicada.py`, `wallets.py`). They take plain values or dataclasses and **never touch the database**. Only `aperture/db.py` talks to Neon. The CLI, MCP server and API are thin wrappers that load data, call the pure functions, and return results.
 
 This keeps the logic testable without a database and in one place.
 
@@ -82,6 +82,7 @@ immortal-aperture/
 │   ├── primeval.py         # daily budget (pure)
 │   ├── ledger.py           # monthly summary (pure)
 │   ├── wisdom.py           # forecasts + ranks (pure)
+│   ├── wallets.py          # wallet balances (pure)
 │   ├── cicada.py           # scenarios (pure)
 │   └── cli.py
 ├── mcp_server/

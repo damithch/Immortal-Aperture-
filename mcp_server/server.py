@@ -16,7 +16,7 @@ from pydantic import Field
 
 from aperture import cicada, db, reports
 from aperture.config import ConfigError
-from aperture.models import Transaction, normalize_category
+from aperture.models import Transaction, Transfer, Wallet, normalize_category
 
 mcp = FastMCP("immortal-aperture")
 
@@ -43,12 +43,19 @@ def add_transaction(
     kind: Literal["fixed", "variable"] | None = None,
     engine: Literal["salary", "side", "ownership"] | None = None,
     note: str | None = None,
+    wallet: str | None = None,
+    from_parents: bool = False,
+    project: str | None = None,
 ) -> str:
     """Save one income or expense, and return what was saved.
 
     Saved transactions can't be edited or deleted here. If the amount, the date, or whether
     it's income or an expense is unclear, ask the user before calling this. Call it once per
     purchase, and afterwards show the user what was saved.
+
+    Money from parents: set from_parents for money they gave the user (income), or for an
+    expense they paid directly, like boarding fees (no wallet then; it doesn't reduce the
+    user's balance, but shows in the monthly and yearly totals).
 
     Args:
         type: "expense" for money spent, "income" for money received.
@@ -59,6 +66,9 @@ def add_transaction(
         engine: Income only. "salary" for a job, "side" for clients or products,
             "ownership" for something the user owns.
         note: Optional short description.
+        wallet: Wallet name, like cash or bank. Leave out for the default wallet.
+        from_parents: True for money from the user's parents, or an expense they paid.
+        project: Client project name for income from a client (or a cost for one).
     """
     if type == "expense" and engine is not None:
         raise ToolError("engine is only for income.")
@@ -75,9 +85,15 @@ def add_transaction(
         kind=kind,
         engine=engine,
         note=note,
+        wallet=wallet,
+        from_parents=from_parents,
+        project=project,
     )
     with open_connection() as conn:
-        saved = db.insert_transaction(conn, transaction)
+        try:
+            saved = reports.save_transaction(conn, transaction)
+        except ValueError as error:
+            raise ToolError(str(error)) from None
     return f"Saved {reports.format_transaction(saved)}"
 
 
@@ -179,6 +195,92 @@ def compare_scenarios(
         raise ToolError(str(error)) from None
     with open_connection() as conn:
         return reports.scenarios_report(conn, cleaned, dt.date.today(), months, target, rank)
+
+
+@mcp.tool()
+def add_wallet(
+    name: str,
+    kind: Literal["cash", "bank", "card", "other"],
+    balance: int,
+    date: dt.date | None = None,
+    default: bool = False,
+) -> str:
+    """Add a wallet: somewhere the user keeps money, like cash, a bank account or a card.
+
+    Once the user has wallets, their total is the balance "today" uses. The first wallet
+    becomes the default one, used when a transaction names no wallet.
+
+    Args:
+        name: Short name, like cash, boc or visa.
+        kind: cash, bank, card or other.
+        balance: Whole rupees in it now, before today's spending. Negative for a card
+            the user owes on.
+        date: YYYY-MM-DD the balance is from. Leave out for today.
+        default: True to make this the default wallet.
+    """
+    try:
+        wallet = Wallet(name, kind, balance, date or dt.date.today(), default)
+        with open_connection() as conn:
+            return reports.add_wallet(conn, wallet)
+    except ValueError as error:
+        raise ToolError(str(error)) from None
+
+
+@mcp.tool()
+def transfer_money(
+    from_wallet: str,
+    to_wallet: str,
+    amount: Annotated[int, Field(gt=0)],
+    date: dt.date | None = None,
+    note: str | None = None,
+) -> str:
+    """Move money between two of the user's wallets, like withdrawing cash from the bank.
+
+    It's not income or spending, so it doesn't change totals or the daily budget.
+
+    Args:
+        from_wallet: Wallet the money leaves.
+        to_wallet: Wallet the money goes into.
+        amount: Whole rupees, greater than zero.
+        date: YYYY-MM-DD. Leave out for today.
+        note: Optional short description.
+    """
+    move = Transfer(date or dt.date.today(), from_wallet, to_wallet, amount, note)
+    with open_connection() as conn:
+        try:
+            return reports.transfer(conn, move)
+        except ValueError as error:
+            raise ToolError(str(error)) from None
+
+
+@mcp.tool()
+def wallet_balances() -> str:
+    """Show each wallet's balance now, and the total. Amounts are whole rupees."""
+    with open_connection() as conn:
+        return reports.wallets_report(conn, dt.date.today())
+
+
+@mcp.tool()
+def year_summary(year: int | None = None) -> str:
+    """Show a year month by month: what the user earned, what parents gave, what the user
+    spent, what parents paid for directly, and what was saved. Amounts are whole rupees.
+
+    Args:
+        year: Like 2027. Leave out for this year.
+    """
+    with open_connection() as conn:
+        return reports.year_report(conn, year or dt.date.today().year)
+
+
+@mcp.tool()
+def project_income(year: int | None = None) -> str:
+    """Show income per client project for a year, biggest first. Amounts are whole rupees.
+
+    Args:
+        year: Like 2027. Leave out for this year.
+    """
+    with open_connection() as conn:
+        return reports.projects_report(conn, year or dt.date.today().year)
 
 
 if __name__ == "__main__":

@@ -15,15 +15,24 @@ from aperture.models import (
     BudgetSettings,
     Rank,
     Transaction,
+    Transfer,
+    Wallet,
     normalize_category,
+    normalize_name,
 )
 from aperture.reports import (
+    add_wallet,
     forecasts_report,
     format_transaction,
     log_forecast,
     month_report,
+    projects_report,
     ranks_report,
+    save_transaction,
     today_report,
+    transfer,
+    wallets_report,
+    year_report,
 )
 
 
@@ -70,6 +79,13 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--kind", choices=["fixed", "variable"])
     add.add_argument("--engine", choices=["salary", "side", "ownership"], help="income only")
     add.add_argument("--note")
+    add.add_argument("--wallet", type=normalize_name, help="default: your default wallet")
+    add.add_argument(
+        "--parents",
+        action="store_true",
+        help="income your parents gave you, or an expense they paid directly",
+    )
+    add.add_argument("--project", help="client project this belongs to")
 
     show = commands.add_parser("list", help="show a month's transactions")
     show.add_argument("--month", type=month_range, help="YYYY-MM, default this month")
@@ -107,23 +123,49 @@ def build_parser() -> argparse.ArgumentParser:
         "log-forecast", help="monthly job: fill in last month's actual, predict this month"
     )
     commands.add_parser("forecasts", help="show predicted and actual savings by month")
+
+    wallet = commands.add_parser("add-wallet", help="save a wallet (cash, bank account, card)")
+    wallet.add_argument("name", type=normalize_name)
+    wallet.add_argument("kind", choices=["cash", "bank", "card", "other"])
+    wallet.add_argument("balance", type=int, help="balance now in whole rupees, negative if owed")
+    wallet.add_argument("--date", type=date.fromisoformat, help="YYYY-MM-DD, default today")
+    wallet.add_argument("--default", action="store_true", help="use it when no wallet is named")
+
+    move = commands.add_parser("transfer", help="move money between two of your wallets")
+    move.add_argument("from_wallet", type=normalize_name)
+    move.add_argument("to_wallet", type=normalize_name)
+    move.add_argument("amount", type=positive_int, help="whole rupees")
+    move.add_argument("--date", type=date.fromisoformat, help="YYYY-MM-DD, default today")
+    move.add_argument("--note")
+
+    commands.add_parser("wallets", help="show every wallet's balance")
+
+    year = commands.add_parser("year", help="month by month: earned, parents, spent, saved")
+    year.add_argument("--year", type=int, help="default this year")
+
+    projects = commands.add_parser("projects", help="show income per client project")
+    projects.add_argument("--year", type=int, help="default this year")
     return parser
 
 
 def add_command(conn: psycopg.Connection, args: argparse.Namespace) -> str:
     """Save the transaction described by `args` and return a confirmation."""
-    saved = db.insert_transaction(
-        conn,
-        Transaction(
-            date=args.date or date.today(),
-            amount=args.amount,
-            type=args.type,
-            category=args.category,
-            kind=args.kind,
-            engine=args.engine,
-            note=args.note,
-        ),
+    transaction = Transaction(
+        date=args.date or date.today(),
+        amount=args.amount,
+        type=args.type,
+        category=args.category,
+        kind=args.kind,
+        engine=args.engine,
+        note=args.note,
+        wallet=args.wallet,
+        from_parents=args.parents,
+        project=args.project,
     )
+    try:
+        saved = save_transaction(conn, transaction)
+    except ValueError as error:
+        return f"Error: {error}"
     return f"Saved {format_transaction(saved)}"
 
 
@@ -191,6 +233,41 @@ def forecasts_command(conn: psycopg.Connection, args: argparse.Namespace) -> str
     return forecasts_report(conn)
 
 
+def add_wallet_command(conn: psycopg.Connection, args: argparse.Namespace) -> str:
+    """Save a wallet and return a confirmation."""
+    wallet = Wallet(args.name, args.kind, args.balance, args.date or date.today(), args.default)
+    try:
+        return add_wallet(conn, wallet)
+    except ValueError as error:
+        return f"Error: {error}"
+
+
+def transfer_command(conn: psycopg.Connection, args: argparse.Namespace) -> str:
+    """Move money between wallets and return a confirmation."""
+    move = Transfer(
+        args.date or date.today(), args.from_wallet, args.to_wallet, args.amount, args.note
+    )
+    try:
+        return transfer(conn, move)
+    except ValueError as error:
+        return f"Error: {error}"
+
+
+def wallets_command(conn: psycopg.Connection, args: argparse.Namespace) -> str:
+    """Return every wallet's balance."""
+    return wallets_report(conn, date.today())
+
+
+def year_command(conn: psycopg.Connection, args: argparse.Namespace) -> str:
+    """Return the month-by-month summary for a year."""
+    return year_report(conn, args.year or date.today().year)
+
+
+def projects_command(conn: psycopg.Connection, args: argparse.Namespace) -> str:
+    """Return income per client project for a year."""
+    return projects_report(conn, args.year or date.today().year)
+
+
 COMMANDS = {
     "add": add_command,
     "list": list_command,
@@ -203,6 +280,11 @@ COMMANDS = {
     "ranks": ranks_command,
     "log-forecast": log_forecast_command,
     "forecasts": forecasts_command,
+    "add-wallet": add_wallet_command,
+    "transfer": transfer_command,
+    "wallets": wallets_command,
+    "year": year_command,
+    "projects": projects_command,
 }
 
 
@@ -212,6 +294,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.command == "add" and args.type == "expense" and args.engine:
         parser.error("--engine is only for income")
+    if args.command == "add" and args.parents and args.engine:
+        parser.error("--engine is for your own income, not money from parents")
 
     try:
         with db.connect() as conn:

@@ -24,7 +24,7 @@ def call(tool: str, arguments: dict[str, Any]) -> Any:
     return asyncio.run(server.mcp.call_tool(tool, arguments))
 
 
-def test_offers_only_the_six_tools() -> None:
+def test_offers_only_the_eleven_tools() -> None:
     tools = asyncio.run(server.mcp.list_tools())
 
     assert {tool.name for tool in tools} == {
@@ -34,6 +34,11 @@ def test_offers_only_the_six_tools() -> None:
         "rank_status",
         "cost_to_goal",
         "compare_scenarios",
+        "add_wallet",
+        "transfer_money",
+        "wallet_balances",
+        "year_summary",
+        "project_income",
     }
     assert all(tool.description for tool in tools)
 

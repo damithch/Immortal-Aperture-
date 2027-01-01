@@ -18,8 +18,10 @@ def safe_to_spend_today(
 
 
 def spent_today(transactions: list[Transaction], day: date) -> int:
-    """Add up the expenses on `day`."""
-    return sum(t.amount for t in transactions if t.type == "expense" and t.date == day)
+    """Add up what you spent on `day`. Expenses your parents paid directly don't count."""
+    return sum(
+        t.amount for t in transactions if t.type == "expense" and t.moves_my_money and t.date == day
+    )
 
 
 def runway_days(balance: int, avg_daily_spend: int) -> int | None:
@@ -34,7 +36,8 @@ def average_daily_spend(
 ) -> int:
     """Average non-fixed spending per day over the last 30 days, rounded up.
 
-    Uses fewer days if tracking started less than 30 days ago.
+    Uses fewer days if tracking started less than 30 days ago. Expenses your parents paid
+    directly don't count, because they don't use up your balance.
     """
     if tracking_since is None or tracking_since > today:
         return 0
@@ -42,7 +45,10 @@ def average_daily_spend(
     total = sum(
         t.amount
         for t in transactions
-        if t.type == "expense" and t.kind != "fixed" and start <= t.date <= today
+        if t.type == "expense"
+        and t.moves_my_money
+        and t.kind != "fixed"
+        and start <= t.date <= today
     )
     days = (today - start).days + 1
     return (total + days - 1) // days
@@ -54,11 +60,12 @@ def balance_at_start_of(
     """Balance before any of `day`'s transactions.
 
     The snapshot is the balance before spending on its own date, so everything logged
-    from that date up to the day before `day` is applied to it.
+    from that date up to the day before `day` is applied to it. Expenses your parents paid
+    directly are skipped: that money never left your hands.
     """
     balance = snapshot_amount
     for t in transactions:
-        if snapshot_date <= t.date < day:
+        if t.moves_my_money and snapshot_date <= t.date < day:
             balance += t.amount if t.type == "income" else -t.amount
     return balance
 

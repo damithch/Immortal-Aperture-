@@ -93,6 +93,29 @@ pytest tests/unit                    # run the unit tests (no database needed)
 
 You'll need a free [Neon](https://neon.tech) project. Use the pooled connection string with `sslmode=require`.
 
+### Wallets, parents and projects
+
+Track where your money sits and who paid for what:
+
+```bash
+python -m aperture.cli add-wallet boc bank 80000      # first wallet becomes the default
+python -m aperture.cli add-wallet cash cash 3000
+python -m aperture.cli transfer boc cash 5000         # ATM withdrawal: not income or spending
+python -m aperture.cli add expense 450 food --wallet cash
+python -m aperture.cli add income 10000 allowance --parents        # money your parents gave you
+python -m aperture.cli add expense 25000 boarding --parents        # they paid it directly
+python -m aperture.cli add income 40000 client --engine side --project "cake shop site"
+python -m aperture.cli wallets                         # each wallet's balance and the total
+python -m aperture.cli year                            # month by month for this year
+python -m aperture.cli projects                        # income per client project
+```
+
+- Once you have wallets, their total is the balance `today` uses (instead of `set-balance`).
+- An expense your parents paid directly has no wallet and doesn't reduce your balance or the
+  daily budget. `month` and `year` show it separately, with your full cost of living.
+- Money your parents give you counts as income, shown apart from what you earned.
+- `--project` is free text, so it can match the project names in another tracker later.
+
 ### Connect to an AI assistant (MCP)
 
 In Claude Desktop, open **Settings → Developer → Edit Config**, add this with your own path, then quit and reopen Claude Desktop:
@@ -140,6 +163,11 @@ Without `APERTURE_API_TOKEN`, `/mcp` refuses every request. Run it locally with 
 | `monthly_summary` | Income, expenses, savings for a month |
 | `rank_status` | Progress on every rank |
 | `compare_scenarios` | What-if comparisons (Spring Autumn Cicada) |
+| `add_wallet` | Add a wallet (cash, bank, card) with its balance |
+| `transfer_money` | Move money between wallets |
+| `wallet_balances` | Each wallet's balance and the total |
+| `year_summary` | Month by month: earned, parents gave, spent, parents paid, saved |
+| `project_income` | Income per client project |
 
 ---
 

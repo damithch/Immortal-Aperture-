@@ -1,12 +1,20 @@
 """Text shared by the CLI and the MCP server, so both always give the same answer."""
 
 from calendar import monthrange
+from dataclasses import replace
 from datetime import date, timedelta
 
 import psycopg
 
-from aperture import cicada, db, ledger, primeval, wisdom
-from aperture.models import ForecastEntry, Rank, Transaction
+from aperture import cicada, db, ledger, primeval, wallets, wisdom
+from aperture.models import (
+    BalanceSnapshot,
+    ForecastEntry,
+    Rank,
+    Transaction,
+    Transfer,
+    Wallet,
+)
 
 STATUS_TEXT = {"ahead": "ahead", "on_track": "on track", "behind": "behind"}
 KIND_TEXT = {
@@ -17,21 +25,82 @@ KIND_TEXT = {
 }
 
 
+SOURCE_TEXT = {
+    "salary": "salary",
+    "side": "side income",
+    "ownership": "ownership",
+    "parents": "from parents",
+    "other": "other",
+}
+
+
 def format_transaction(transaction: Transaction) -> str:
-    """Return one transaction as a line of text."""
+    """Return one transaction as a line of text, with its wallet, parents and project tags."""
     line = (
         f"#{transaction.id}  {transaction.date}  {transaction.type:<7}  "
         f"Rs {transaction.amount:>10,}  {transaction.category}"
     )
+    tags = []
+    if transaction.wallet:
+        tags.append(transaction.wallet)
+    if transaction.from_parents:
+        tags.append("from parents" if transaction.type == "income" else "paid by parents")
+    if transaction.project:
+        tags.append(f"project: {transaction.project}")
+    if tags:
+        line += "  [" + ", ".join(tags) + "]"
     return f"{line}  ({transaction.note})" if transaction.note else line
+
+
+def prepare_transaction(conn: psycopg.Connection, transaction: Transaction) -> Transaction:
+    """Check the wallet and parents tags, and fill in the default wallet if none was named.
+
+    - An expense your parents paid directly has no wallet: the money never reached you.
+    - Anything else goes to the wallet named, or the default wallet if you have wallets.
+    Raises ValueError with a short message when something doesn't fit.
+    """
+    if transaction.from_parents and transaction.engine is not None:
+        raise ValueError("Money from parents has no engine; engine is for your own income.")
+    if not transaction.moves_my_money:
+        if transaction.wallet is not None:
+            raise ValueError("An expense your parents paid directly has no wallet.")
+        return transaction
+    if transaction.wallet is not None:
+        wallet = db.get_wallet(conn, transaction.wallet)
+        if wallet is None:
+            raise ValueError(f"No wallet called '{transaction.wallet}'. Add it with add-wallet.")
+        return replace(transaction, wallet=wallet.name)
+    default = db.default_wallet(conn)
+    return transaction if default is None else replace(transaction, wallet=default.name)
+
+
+def save_transaction(conn: psycopg.Connection, transaction: Transaction) -> Transaction:
+    """Check a transaction with prepare_transaction, then save it."""
+    return db.insert_transaction(conn, prepare_transaction(conn, transaction))
+
+
+def wallet_balances_before(conn: psycopg.Connection, day: date) -> dict[str, int] | None:
+    """Each wallet's balance before `day`'s transactions, or None if you have no wallets."""
+    all_wallets = db.list_wallets(conn)
+    if not all_wallets:
+        return None
+    start = min(w.opened_on for w in all_wallets)
+    end = day - timedelta(days=1)
+    return wallets.wallet_balances(
+        all_wallets,
+        db.list_transactions(conn, start, end),
+        db.list_transfers(conn, start, end),
+        day,
+    )
 
 
 def today_report(conn: psycopg.Connection, today: date) -> str:
     """Load the numbers, run the daily budget calculations and return the result as text."""
+    balances = wallet_balances_before(conn, today)
     snapshot = db.latest_balance(conn, today)
     settings = db.get_budget_settings(conn)
-    if snapshot is None:
-        return "No balance yet. Run set-balance first."
+    if balances is None and snapshot is None:
+        return "No balance yet. Run set-balance or add-wallet first."
     if settings is None:
         return "No budget yet. Run set-budget first."
     if settings.next_income_date <= today:
@@ -41,8 +110,12 @@ def today_report(conn: psycopg.Connection, today: date) -> str:
         )
 
     window_start = today - timedelta(days=primeval.SPEND_WINDOW_DAYS - 1)
-    transactions = db.list_transactions(conn, min(snapshot.date, window_start), today)
-    balance = primeval.balance_at_start_of(today, snapshot.amount, snapshot.date, transactions)
+    if balances is not None:  # wallets replace set-balance once you have them
+        transactions = db.list_transactions(conn, window_start, today)
+        balance = wallets.total_balance(balances)
+    else:
+        transactions = db.list_transactions(conn, min(snapshot.date, window_start), today)
+        balance = primeval.balance_at_start_of(today, snapshot.amount, snapshot.date, transactions)
     bills = primeval.bills_due_between(db.list_active_bills(conn), today, settings.next_income_date)
     safe = primeval.safe_to_spend_today(
         balance, bills, settings.savings_target, (settings.next_income_date - today).days
@@ -50,13 +123,14 @@ def today_report(conn: psycopg.Connection, today: date) -> str:
     spent = primeval.spent_today(transactions, today)
     average = primeval.average_daily_spend(transactions, db.first_transaction_date(conn), today)
     runway = primeval.runway_days(balance, average)
-    return "\n".join(
-        [
-            f"Safe to spend today:  Rs {safe:,}",
-            f"Spent today:          Rs {spent:,}",
-            f"Runway:               {'no spending yet' if runway is None else f'{runway} days'}",
-        ]
-    )
+    lines = [
+        f"Safe to spend today:  Rs {safe:,}",
+        f"Spent today:          Rs {spent:,}",
+        f"Runway:               {'no spending yet' if runway is None else f'{runway} days'}",
+    ]
+    if balances is not None:
+        lines.append(f"Balance this morning: Rs {balance:,} across {len(balances)} wallet(s)")
+    return "\n".join(lines)
 
 
 def month_report(conn: psycopg.Connection, month: date) -> str:
@@ -78,11 +152,39 @@ def month_report(conn: psycopg.Connection, month: date) -> str:
     if totals:
         lines += ["", "Spending by category:"]
         lines += [f"  {category:<14} Rs {amount:>10,}" for category, amount in totals.items()]
+
+    sources = ledger.income_by_source(transactions, first)
+    if len(sources) > 1:  # one source is already the Income line
+        lines += ["", "Income by source:"]
+        lines += [f"  {SOURCE_TEXT[name]:<14} Rs {amount:>10,}" for name, amount in sources.items()]
+
+    given, paid = ledger.family_totals(transactions, first)
+    if paid:
+        lines += ["", "Paid by your parents (not in Expenses above):"]
+        lines += [
+            f"  {category:<14} Rs {amount:>10,}"
+            for category, amount in ledger.parents_paid_by_category(transactions, first).items()
+        ]
+        lines.append(f"Full cost of living (you + parents): Rs {summary.expenses + paid:,}")
+    if given or paid:
+        lines.append(f"Parents' support this month: Rs {given + paid:,}")
+
+    projects = ledger.income_by_project([t for t in transactions if ledger.in_month(t, first)])
+    if projects:
+        lines += ["", "Income by project:"]
+        lines += [f"  {name:<14} Rs {amount:>10,}" for name, amount in projects.items()]
     return "\n".join(lines)
 
 
 def current_balance(conn: psycopg.Connection, today: date) -> int | None:
-    """Balance at the end of `today`: the newest snapshot plus everything logged since."""
+    """Balance at the end of `today`.
+
+    With wallets, it's the total of all wallets. Without, the newest snapshot plus
+    everything logged since.
+    """
+    balances = wallet_balances_before(conn, today + timedelta(days=1))
+    if balances is not None:
+        return wallets.total_balance(balances)
     snapshot = db.latest_balance(conn, today)
     if snapshot is None:
         return None
@@ -112,6 +214,16 @@ def monthly_saving_estimate(conn: psycopg.Connection, today: date) -> int | None
     return None if settings is None else settings.savings_target
 
 
+def wallets_start(all_wallets: list[Wallet]) -> BalanceSnapshot | None:
+    """Your starting point with wallets: all opening balances, on the first opening day."""
+    if not all_wallets:
+        return None
+    return BalanceSnapshot(
+        date=min(w.opened_on for w in all_wallets),
+        amount=sum(w.opening_balance for w in all_wallets),
+    )
+
+
 def rank_values(
     conn: psycopg.Connection, rank: Rank, today: date, balance: int | None
 ) -> tuple[int, int, date] | None:
@@ -121,7 +233,7 @@ def rank_values(
     day you logged your first transaction.
     """
     if rank.kind in wisdom.BALANCE_KINDS:
-        first = db.earliest_balance(conn)
+        first = db.earliest_balance(conn) or wallets_start(db.list_wallets(conn))
         if balance is None or first is None:
             return None
         return balance, first.amount, first.date
@@ -145,7 +257,7 @@ def ranks_report(conn: psycopg.Connection, today: date) -> str:
         head = f"Rank {rank.rank}  {rank.name} ({KIND_TEXT[rank.kind]})"
         values = rank_values(conn, rank, today, balance)
         if values is None:
-            blocks.append(f"{head}\n  No balance yet. Run set-balance first.")
+            blocks.append(f"{head}\n  No balance yet. Run set-balance or add-wallet first.")
             continue
 
         current, start_value, start_date = values
@@ -192,7 +304,7 @@ def cost_to_goal_report(
     """
     balance = current_balance(conn, today)
     if balance is None:
-        return "No balance yet. Run set-balance first."
+        return "No balance yet. Run set-balance or add-wallet first."
 
     rank = savings_rank(conn, balance, rank_number)
     if isinstance(rank, str):
@@ -235,7 +347,7 @@ def scenarios_report(
     """
     balance = current_balance(conn, today)
     if balance is None:
-        return "No balance yet. Run set-balance first."
+        return "No balance yet. Run set-balance or add-wallet first."
 
     if target is not None:
         goal = f"Rs {target:,}"
@@ -321,4 +433,89 @@ def forecasts_report(conn: psycopg.Connection) -> str:
     miss = wisdom.average_miss(entries)
     if miss is not None:
         lines += ["", f"On average the prediction was off by Rs {miss:,}."]
+    return "\n".join(lines)
+
+
+def add_wallet(conn: psycopg.Connection, wallet: Wallet) -> str:
+    """Save a new wallet and say what was saved. Raises ValueError if the name is taken."""
+    if db.get_wallet(conn, wallet.name) is not None:
+        raise ValueError(f"You already have a wallet called '{wallet.name.strip().lower()}'.")
+    saved = db.insert_wallet(conn, wallet)
+    default = " It's your default wallet." if saved.is_default else ""
+    return (
+        f"Saved wallet {saved.name} ({saved.kind}), Rs {saved.opening_balance:,} "
+        f"on {saved.opened_on}.{default}"
+    )
+
+
+def transfer(conn: psycopg.Connection, move: Transfer) -> str:
+    """Move money between two wallets and say what happened. Raises ValueError if it can't."""
+    names = []
+    for name in (move.from_wallet, move.to_wallet):
+        wallet = db.get_wallet(conn, name)
+        if wallet is None:
+            raise ValueError(f"No wallet called '{name}'. Add it with add-wallet.")
+        names.append(wallet.name)
+    if names[0] == names[1]:
+        raise ValueError("Pick two different wallets.")
+    db.insert_transfer(conn, replace(move, from_wallet=names[0], to_wallet=names[1]))
+    return f"Moved Rs {move.amount:,} from {names[0]} to {names[1]} on {move.date}."
+
+
+def wallets_report(conn: psycopg.Connection, today: date) -> str:
+    """Show each wallet's balance at the end of `today`, and the total."""
+    all_wallets = db.list_wallets(conn)
+    balances = wallet_balances_before(conn, today + timedelta(days=1))
+    if balances is None:
+        return "No wallets yet. Add one with add-wallet."
+    lines = []
+    for w in all_wallets:
+        default = "  (default)" if w.is_default else ""
+        lines.append(f"  {w.name:<14} {w.kind:<6} Rs {balances[w.name]:>12,}{default}")
+    lines.append(f"  {'total':<21} Rs {wallets.total_balance(balances):>12,}")
+    return "\n".join([f"Wallets at the end of {today}:", *lines])
+
+
+def year_report(conn: psycopg.Connection, year: int) -> str:
+    """Month by month for one year: your income, parents' support, your spending, savings."""
+    transactions = db.list_transactions(conn, date(year, 1, 1), date(year, 12, 31))
+    if not transactions:
+        return f"No transactions in {year}."
+    header = (
+        f"{'Month':<8} {'Earned':>11} {'Parents gave':>13} {'You spent':>11} "
+        f"{'Parents paid':>13} {'Saved':>11}"
+    )
+    lines = [f"Year {year}", header]
+    totals = [0, 0, 0, 0, 0]
+    for month_number in range(1, 13):
+        month = date(year, month_number, 1)
+        if not any(ledger.in_month(t, month) for t in transactions):
+            continue
+        summary = ledger.monthly_summary(transactions, month)
+        given, paid = ledger.family_totals(transactions, month)
+        row = [summary.income - given, given, summary.expenses, paid, summary.savings]
+        totals = [a + b for a, b in zip(totals, row, strict=True)]
+        lines.append(
+            f"{month:%Y-%m}  {row[0]:>11,} {row[1]:>13,} {row[2]:>11,} {row[3]:>13,} {row[4]:>11,}"
+        )
+    lines.append(
+        f"{'Total':<8} {totals[0]:>11,} {totals[1]:>13,} {totals[2]:>11,} "
+        f"{totals[3]:>13,} {totals[4]:>11,}"
+    )
+    lines.append(
+        "Amounts are whole rupees. Saved = earned + parents gave - you spent. "
+        "Parents paid is what they paid for you directly."
+    )
+    return "\n".join(lines)
+
+
+def projects_report(conn: psycopg.Connection, year: int) -> str:
+    """Income per client project in one year, biggest first."""
+    transactions = db.list_transactions(conn, date(year, 1, 1), date(year, 12, 31))
+    projects = ledger.income_by_project(transactions)
+    if not projects:
+        return f"No project income in {year}. Tag income with a project to see it here."
+    lines = [f"Project income in {year}:"]
+    lines += [f"  {name:<20} Rs {amount:>12,}" for name, amount in projects.items()]
+    lines.append(f"  {'total':<20} Rs {sum(projects.values()):>12,}")
     return "\n".join(lines)

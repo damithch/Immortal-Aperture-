@@ -14,7 +14,11 @@ from aperture.models import (
     ForecastEntry,
     Rank,
     Transaction,
+    Transfer,
+    Wallet,
     normalize_category,
+    normalize_name,
+    normalize_project,
 )
 
 SECURE_SSL_MODES = {"require", "verify-ca", "verify-full"}
@@ -70,13 +74,24 @@ def apply_migration(conn: psycopg.Connection, version: str, sql: str) -> None:
 
 
 def insert_transaction(conn: psycopg.Connection, transaction: Transaction) -> Transaction:
-    """Save a transaction and return it as stored, including its new id."""
+    """Save a transaction and return it as stored, including its new id.
+
+    `transaction.wallet` is a wallet name; it must exist (check with get_wallet first).
+    """
     with conn.cursor(row_factory=class_row(Transaction)) as cur:
         cur.execute(
             """
-            INSERT INTO transactions (date, amount, type, category, kind, engine, note)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
-            RETURNING id, date, amount, type, category, kind, engine, note
+            WITH t AS (
+              INSERT INTO transactions
+                (date, amount, type, category, kind, engine, note, wallet_id, from_parents,
+                 project)
+              VALUES (%s, %s, %s, %s, %s, %s, %s,
+                      (SELECT id FROM wallets WHERE name = %s), %s, %s)
+              RETURNING *
+            )
+            SELECT t.id, t.date, t.amount, t.type, t.category, t.kind, t.engine, t.note,
+                   w.name AS wallet, t.from_parents, t.project
+            FROM t LEFT JOIN wallets w ON w.id = t.wallet_id
             """,
             (
                 transaction.date,
@@ -86,6 +101,9 @@ def insert_transaction(conn: psycopg.Connection, transaction: Transaction) -> Tr
                 transaction.kind,
                 transaction.engine,
                 transaction.note,
+                None if transaction.wallet is None else normalize_name(transaction.wallet),
+                transaction.from_parents,
+                normalize_project(transaction.project),
             ),
         )
         return cur.fetchone()
@@ -96,10 +114,11 @@ def list_transactions(conn: psycopg.Connection, start: date, end: date) -> list[
     with conn.cursor(row_factory=class_row(Transaction)) as cur:
         cur.execute(
             """
-            SELECT id, date, amount, type, category, kind, engine, note
-            FROM transactions
-            WHERE date BETWEEN %s AND %s
-            ORDER BY date, id
+            SELECT t.id, t.date, t.amount, t.type, t.category, t.kind, t.engine, t.note,
+                   w.name AS wallet, t.from_parents, t.project
+            FROM transactions t LEFT JOIN wallets w ON w.id = t.wallet_id
+            WHERE t.date BETWEEN %s AND %s
+            ORDER BY t.date, t.id
             """,
             (start, end),
         )
@@ -242,3 +261,97 @@ def fill_actual_saving(conn: psycopg.Connection, for_month: date, actual: int) -
         """,
         (actual, for_month),
     )
+
+
+def insert_wallet(conn: psycopg.Connection, wallet: Wallet) -> Wallet:
+    """Save a new wallet. The first wallet ever saved becomes the default one."""
+    if wallet.is_default:
+        conn.execute("UPDATE wallets SET is_default = false WHERE is_default")
+    with conn.cursor(row_factory=class_row(Wallet)) as cur:
+        cur.execute(
+            """
+            INSERT INTO wallets (name, kind, opening_balance, opened_on, is_default)
+            VALUES (%s, %s, %s, %s, %s OR NOT EXISTS (SELECT 1 FROM wallets))
+            RETURNING id, name, kind, opening_balance, opened_on, is_default
+            """,
+            (
+                normalize_name(wallet.name),
+                wallet.kind,
+                wallet.opening_balance,
+                wallet.opened_on,
+                wallet.is_default,
+            ),
+        )
+        return cur.fetchone()
+
+
+def list_wallets(conn: psycopg.Connection) -> list[Wallet]:
+    """Return every wallet, default first, then in the order they were added."""
+    with conn.cursor(row_factory=class_row(Wallet)) as cur:
+        cur.execute(
+            """
+            SELECT id, name, kind, opening_balance, opened_on, is_default
+            FROM wallets ORDER BY is_default DESC, id
+            """
+        )
+        return cur.fetchall()
+
+
+def get_wallet(conn: psycopg.Connection, name: str) -> Wallet | None:
+    """Return the wallet with this name, or None if there isn't one."""
+    with conn.cursor(row_factory=class_row(Wallet)) as cur:
+        cur.execute(
+            """
+            SELECT id, name, kind, opening_balance, opened_on, is_default
+            FROM wallets WHERE name = %s
+            """,
+            (normalize_name(name),),
+        )
+        return cur.fetchone()
+
+
+def default_wallet(conn: psycopg.Connection) -> Wallet | None:
+    """Return the default wallet, or None if there are no wallets."""
+    with conn.cursor(row_factory=class_row(Wallet)) as cur:
+        cur.execute(
+            """
+            SELECT id, name, kind, opening_balance, opened_on, is_default
+            FROM wallets WHERE is_default
+            """
+        )
+        return cur.fetchone()
+
+
+def insert_transfer(conn: psycopg.Connection, transfer: Transfer) -> None:
+    """Save a transfer between two existing wallets (check both with get_wallet first)."""
+    conn.execute(
+        """
+        INSERT INTO transfers (date, from_wallet_id, to_wallet_id, amount, note)
+        VALUES (%s, (SELECT id FROM wallets WHERE name = %s),
+                (SELECT id FROM wallets WHERE name = %s), %s, %s)
+        """,
+        (
+            transfer.date,
+            normalize_name(transfer.from_wallet),
+            normalize_name(transfer.to_wallet),
+            transfer.amount,
+            transfer.note,
+        ),
+    )
+
+
+def list_transfers(conn: psycopg.Connection, start: date, end: date) -> list[Transfer]:
+    """Return transfers from `start` to `end` (both included), oldest first."""
+    with conn.cursor(row_factory=class_row(Transfer)) as cur:
+        cur.execute(
+            """
+            SELECT t.id, t.date, f.name AS from_wallet, w.name AS to_wallet, t.amount, t.note
+            FROM transfers t
+            JOIN wallets f ON f.id = t.from_wallet_id
+            JOIN wallets w ON w.id = t.to_wallet_id
+            WHERE t.date BETWEEN %s AND %s
+            ORDER BY t.date, t.id
+            """,
+            (start, end),
+        )
+        return cur.fetchall()

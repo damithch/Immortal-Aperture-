@@ -111,7 +111,7 @@ def baseline_from_history(
     active = [m for m in months if any(in_month(t, m) for t in transactions)]
     if not active:
         return None
-    counted = [t for t in transactions if any(in_month(t, m) for m in active)]
+    counted = [t for t in transactions if t.moves_my_money and any(in_month(t, m) for m in active)]
     income = sum(t.amount for t in counted if t.type == "income")
     totals: dict[str, int] = {}
     for t in counted:
