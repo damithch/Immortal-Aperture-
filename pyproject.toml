@@ -18,10 +18,15 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",
+    "uvicorn>=0.30",
 ]
 
 [tool.setuptools.packages.find]
 include = ["aperture*", "mcp_server*"]
+
+# Vercel serves this ASGI app as one Python function (see README, "Host it on Vercel").
+[tool.vercel]
+entrypoint = "mcp_server.remote:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

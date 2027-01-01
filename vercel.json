@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "mcp_server/remote.py": {
+      "maxDuration": 30,
+      "excludeFiles": "{tests/**,migrations/**,.github/**}"
+    }
+  }
+}

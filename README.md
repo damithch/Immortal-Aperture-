@@ -112,6 +112,22 @@ On macOS or Linux, use `/path/to/immortal-aperture/.venv/bin/python`. The server
 
 All the tools below work now.
 
+### Host it on Vercel (use it from anywhere)
+
+`mcp_server/remote.py` serves the same tools over HTTP at `/mcp`, so a hosted assistant (like a Claude custom connector) can reach them. Vercel runs it as one Python function; `pyproject.toml` (`[tool.vercel]`) points Vercel at it.
+
+1. Import this repo as a new project in Vercel (no framework preset, no build command).
+2. In **Project → Settings → Environment Variables**, add:
+   - `DATABASE_URL`: your Neon **pooled** connection string with `sslmode=require`.
+   - `APERTURE_API_TOKEN`: a long random secret (at least 32 characters), e.g. from `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+   - `APERTURE_TIMEZONE`: your time zone, so "today" is your day and not UTC's. For Sri Lanka use `<+0530>-5:30` (the POSIX form of UTC+05:30).
+3. Deploy, then open `https://<your-project>.vercel.app/`. It should answer `{"status": "ok"}`.
+4. Connect an assistant to `https://<your-project>.vercel.app/mcp`:
+   - If it can send headers, use `Authorization: Bearer <APERTURE_API_TOKEN>`.
+   - If it can't (Claude custom connectors ask only for a URL), use `https://<your-project>.vercel.app/mcp?key=<APERTURE_API_TOKEN>`. That URL works like a password and shows in Vercel's request logs, so keep it private and change the token if it leaks.
+
+Without `APERTURE_API_TOKEN`, `/mcp` refuses every request. Run it locally with `uvicorn mcp_server.remote:app --port 8000`.
+
 ---
 
 ## MCP tools
