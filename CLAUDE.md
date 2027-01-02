@@ -32,7 +32,7 @@ The owner is building this to **learn**. He makes the decisions and understands 
 ```
 AI assistant ──► mcp_server/ ─┐
 CLI (cli.py) ─────────────────┼──► aperture/ (pure logic) ──► aperture/db.py ──► Neon Postgres
-(later) api/ + web/ ──────────┘
+api/ + web/ (dashboard) ───────┘
 ```
 
 **Golden rule:** calculations live only in pure functions in `aperture/` (`primeval.py`, `ledger.py`, `wisdom.py`, `cicada.py`, `wallets.py`). They take plain values or dataclasses and **never touch the database**. Only `aperture/db.py` talks to Neon. The CLI, MCP server and API are thin wrappers that load data, call the pure functions, and return results.
@@ -84,9 +84,16 @@ immortal-aperture/
 │   ├── wisdom.py           # forecasts + ranks (pure)
 │   ├── wallets.py          # wallet balances (pure)
 │   ├── cicada.py           # scenarios (pure)
+│   ├── reports.py          # loads data + pure functions -> text (CLI, MCP)
+│   ├── dashboard.py        # loads data + pure functions -> dicts (web dashboard)
 │   └── cli.py
+├── api/
+│   ├── auth.py             # token check + signed sign-in cookie
+│   └── web.py              # /api/* JSON endpoints + serves web/
+├── web/                    # dashboard: index.html, styles.css, js/ (no build step)
 ├── mcp_server/
-│   └── server.py
+│   ├── server.py           # stdio MCP
+│   └── remote.py           # HTTP app for Vercel: /mcp + dashboard
 ├── scripts/
 │   └── seed_demo.py        # fake data only
 └── tests/

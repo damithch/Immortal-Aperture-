@@ -1,7 +1,7 @@
 """Text shared by the CLI and the MCP server, so both always give the same answer."""
 
 from calendar import monthrange
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 import psycopg
@@ -94,8 +94,23 @@ def wallet_balances_before(conn: psycopg.Connection, day: date) -> dict[str, int
     )
 
 
-def today_report(conn: psycopg.Connection, today: date) -> str:
-    """Load the numbers, run the daily budget calculations and return the result as text."""
+@dataclass(frozen=True)
+class TodayNumbers:
+    """The daily budget numbers, before they're turned into text or JSON."""
+
+    safe_to_spend: int  # the limit for the whole day, not reduced by today's spending
+    spent: int
+    runway: int | None  # None when there's no spending yet
+    balance: int  # this morning, before today's spending
+    wallet_count: int | None  # None when you track the balance with set-balance instead
+    next_income_date: date
+
+
+def today_numbers(conn: psycopg.Connection, today: date) -> TodayNumbers | str:
+    """Load the numbers and run the daily budget calculations.
+
+    Returns a short message instead when something needed is missing.
+    """
     balances = wallet_balances_before(conn, today)
     snapshot = db.latest_balance(conn, today)
     settings = db.get_budget_settings(conn)
@@ -120,16 +135,32 @@ def today_report(conn: psycopg.Connection, today: date) -> str:
     safe = primeval.safe_to_spend_today(
         balance, bills, settings.savings_target, (settings.next_income_date - today).days
     )
-    spent = primeval.spent_today(transactions, today)
     average = primeval.average_daily_spend(transactions, db.first_transaction_date(conn), today)
-    runway = primeval.runway_days(balance, average)
+    return TodayNumbers(
+        safe_to_spend=safe,
+        spent=primeval.spent_today(transactions, today),
+        runway=primeval.runway_days(balance, average),
+        balance=balance,
+        wallet_count=None if balances is None else len(balances),
+        next_income_date=settings.next_income_date,
+    )
+
+
+def today_report(conn: psycopg.Connection, today: date) -> str:
+    """Run the daily budget calculations and return the result as text."""
+    numbers = today_numbers(conn, today)
+    if isinstance(numbers, str):
+        return numbers
+    runway = numbers.runway
     lines = [
-        f"Safe to spend today:  Rs {safe:,}",
-        f"Spent today:          Rs {spent:,}",
+        f"Safe to spend today:  Rs {numbers.safe_to_spend:,}",
+        f"Spent today:          Rs {numbers.spent:,}",
         f"Runway:               {'no spending yet' if runway is None else f'{runway} days'}",
     ]
-    if balances is not None:
-        lines.append(f"Balance this morning: Rs {balance:,} across {len(balances)} wallet(s)")
+    if numbers.wallet_count is not None:
+        lines.append(
+            f"Balance this morning: Rs {numbers.balance:,} across {numbers.wallet_count} wallet(s)"
+        )
     return "\n".join(lines)
 
 

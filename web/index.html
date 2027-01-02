@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Immortal Aperture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<script type="module" src="/js/main.js"></script>
+</head>
+<body>
+<!-- Sign-in: shown until the browser has the sign-in cookie. -->
+<section class="signin" id="signin" hidden>
+  <form class="tile pop" id="signinForm">
+    <div class="logo" style="padding-left:0"><span class="mark" aria-hidden="true"></span>Immortal Aperture</div>
+    <h1 style="font-size:26px">Sign in</h1>
+    <p class="lbl" style="margin:8px 0 0">Paste your Aperture token (APERTURE_API_TOKEN from Vercel). This browser then stays signed in for 30 days.</p>
+    <div class="form">
+      <label>Token<input type="password" id="tokenInput" autocomplete="current-password" required></label>
+      <p class="form-error" id="signinError" role="alert"></p>
+      <button class="go" type="submit">Sign in</button>
+    </div>
+  </form>
+</section>
+
+<div class="app" id="app" hidden>
+  <nav class="rail" aria-label="Main">
+    <div class="logo"><span class="mark" aria-hidden="true"></span>Immortal Aperture</div>
+    <div class="tabs" data-tabs></div>
+    <div class="rail-foot"><button class="ghost" type="button" id="signout">Sign out</button></div>
+  </nav>
+  <main>
+    <section class="view" id="v-today" aria-labelledby="h-today">
+      <div class="top"><div><h1 id="h-today">Today</h1><p>What you can spend today and where your money went.</p></div></div>
+      <div class="grid" id="todayBody"></div>
+    </section>
+    <section class="view" id="v-wallets" aria-labelledby="h-wallets">
+      <div class="top"><div><h1 id="h-wallets">Wallets</h1><p>Everything you hold, in one place. Tap a card to bring it forward.</p></div></div>
+      <div class="grid" id="walletsBody"></div>
+    </section>
+    <section class="view" id="v-money" aria-labelledby="h-money">
+      <div class="top"><div><h1 id="h-money">Where your money comes from</h1><p id="moneySub">Your own earnings, your parents' help, and what your life really costs.</p></div>
+        <div class="stepper" data-month-stepper></div></div>
+      <div class="grid" id="moneyBody"></div>
+    </section>
+    <section class="view" id="v-summary" aria-labelledby="h-summary">
+      <div class="top"><div><h1 id="h-summary">Summary</h1><p>How each month and the whole year went.</p></div>
+        <div class="row"><div class="stepper" data-month-stepper></div>
+          <div class="toggle" role="group" aria-label="Period"><span class="knob" id="knob"></span><button type="button" id="pMonth" aria-pressed="true">Month</button><button type="button" id="pYear" aria-pressed="false">Year</button></div></div></div>
+      <div id="summaryBody"></div>
+    </section>
+    <section class="view" id="v-goals" aria-labelledby="h-goals">
+      <div class="top"><div><h1 id="h-goals">Goals</h1><p>Your ranks: each money goal, how far along you are, and what it takes.</p></div></div>
+      <div class="grid" id="goalsBody"></div>
+    </section>
+  </main>
+</div>
+<nav class="bottom" aria-label="Main" data-tabs hidden></nav>
+
+<!-- Add income or spending. Opened from Today. -->
+<dialog id="addDialog" aria-labelledby="addTitle">
+  <form id="addForm" method="dialog">
+    <div class="row between"><h3 id="addTitle" style="font-size:20px">Add</h3><button class="ghost" type="button" id="addClose">Close</button></div>
+    <div class="form">
+      <div class="seg" role="group" aria-label="Type">
+        <button type="button" data-type="expense" aria-pressed="true">Spent</button>
+        <button type="button" data-type="income" aria-pressed="false">Received</button>
+      </div>
+      <div class="two">
+        <label>Amount (Rs)<input type="number" name="amount" min="1" step="1" inputmode="numeric" required></label>
+        <label>Category<input type="text" name="category" list="categoryList" maxlength="40" required></label>
+      </div>
+      <datalist id="categoryList"></datalist>
+      <div class="two">
+        <label>Wallet<select name="wallet"></select></label>
+        <label>Date<input type="date" name="date"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="from_parents"><span id="parentsText">Paid by my parents (not from my wallets)</span></label>
+      <label data-income-only hidden>Client project (optional)<input type="text" name="project" maxlength="80"></label>
+      <label>Note (optional)<input type="text" name="note" maxlength="200"></label>
+      <p class="form-error" id="addError" role="alert"></p>
+      <button class="go" type="submit" id="addSubmit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

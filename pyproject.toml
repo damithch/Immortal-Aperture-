@@ -22,7 +22,7 @@ dev = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["aperture*", "mcp_server*"]
+include = ["aperture*", "mcp_server*", "api*"]
 
 # Vercel serves this ASGI app as one Python function (see README, "Host it on Vercel").
 [tool.vercel]

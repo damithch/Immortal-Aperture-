@@ -1,4 +1,4 @@
-"""Unit tests for the HTTP MCP app: the token check and the /mcp endpoint (no database)."""
+"""Unit tests for the HTTP app: the token check, /mcp and the dashboard page (no database)."""
 
 from collections.abc import Iterator
 from typing import Any
@@ -40,10 +40,18 @@ def post(client: TestClient, body: dict[str, Any], **kwargs: Any) -> Any:
 
 
 def test_health_check_needs_no_token_and_shows_no_data(client: TestClient) -> None:
-    response = client.get("/")
+    response = client.get("/health")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_home_page_is_the_dashboard(client: TestClient) -> None:
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "Immortal Aperture" in response.text
 
 
 def test_refuses_a_request_without_a_token(client: TestClient) -> None:

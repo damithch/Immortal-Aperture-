@@ -144,12 +144,20 @@ All the tools below work now.
    - `DATABASE_URL`: your Neon **pooled** connection string with `sslmode=require`.
    - `APERTURE_API_TOKEN`: a long random secret (at least 32 characters), e.g. from `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
    - `APERTURE_TIMEZONE`: your time zone, so "today" is your day and not UTC's. For Sri Lanka use `<+0530>-5:30` (the POSIX form of UTC+05:30).
-3. Deploy, then open `https://<your-project>.vercel.app/`. It should answer `{"status": "ok"}`.
+3. Deploy, then open `https://<your-project>.vercel.app/health`. It should answer `{"status": "ok"}`.
 4. Connect an assistant to `https://<your-project>.vercel.app/mcp`:
    - If it can send headers, use `Authorization: Bearer <APERTURE_API_TOKEN>`.
    - If it can't (Claude custom connectors ask only for a URL), use `https://<your-project>.vercel.app/mcp?key=<APERTURE_API_TOKEN>`. That URL works like a password and shows in Vercel's request logs, so keep it private and change the token if it leaks.
 
 Without `APERTURE_API_TOKEN`, `/mcp` refuses every request. Run it locally with `uvicorn mcp_server.remote:app --port 8000`.
+
+### Web dashboard
+
+The same deployment serves a dashboard at `https://<your-project>.vercel.app/`, with five screens: **Today** (what's left to spend, tap-to-log buttons, the last 7 days), **Wallets** (balances and moving money), **Money in** (your earnings vs parents' help, client projects, full cost of living), **Summary** (a month or a whole year) and **Goals** (your ranks and a "what if you saved more?" slider).
+
+- Sign in once per browser by pasting your `APERTURE_API_TOKEN`. The server sets an HttpOnly, SameSite=Strict cookie that lasts 30 days and holds a signature, never the token. Changing the token signs every browser out.
+- It's plain HTML, CSS and JavaScript modules in `web/` (no build step), reading JSON from `/api/...` in `api/web.py`. The numbers come from `aperture/dashboard.py`, which calls the same pure functions as the CLI and MCP tools.
+- Run it locally with `uvicorn mcp_server.remote:app --port 8000`, then open http://localhost:8000.
 
 ---
 
